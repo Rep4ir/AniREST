@@ -19,6 +19,7 @@
 </style>
   </HEAD>
   <BODY topmargin=0 leftmargin=0 style="background:transparent;">
+<<<<<<< HEAD
     <script>
 	var DT_HOME = '/';
 	var DT_DEBUG = /[?&]dtdebug=1/.test(location.search);
@@ -190,6 +191,179 @@ else
 }
 </script>
 
+=======
+    <script>
+	var DT_HOME = '/';
+	var DT_DEBUG = /[?&]dtdebug=1/.test(location.search);
+	var dtTriggered = false;
+	var DT_IN_FRAME = (function(){ try { return window.self !== window.top; } catch(e){ return true; } })();
+
+	// Homepage of the site that embeds us (top-most page)
+	function dtEmbedderHome(){
+		try {
+			var ao = location.ancestorOrigins; // Chrome, Edge, Safari
+			if (ao && ao.length) return ao[ao.length - 1] + '/';
+		} catch(e){}
+		try {
+			if (document.referrer) return new URL(document.referrer).origin + '/'; // Firefox fallback
+		} catch(e){}
+		return null;
+	}
+
+	function stoppp(reason){
+		if (DT_DEBUG) { console.warn('[devtools] triggered by:', reason || 'unknown', DT_IN_FRAME ? '(in iframe)' : ''); return; }
+		if (dtTriggered) return;
+		dtTriggered = true;
+
+		// Inside an iframe: send the whole page to the embedding site's homepage
+		if (DT_IN_FRAME) {
+			var home = dtEmbedderHome() || new URL(DT_HOME, location.origin).href;
+			try { window.top.location.replace(home); } catch(e){}
+			// If the browser blocked that, at least blank the embed
+			document.documentElement.innerHTML = '';
+			return;
+		}
+
+		// Normal page: redirect to our homepage (no loop if already there)
+		var target = new URL(DT_HOME, location.origin);
+		var onHome = location.origin === target.origin &&
+			location.pathname.replace(/\/+$/, '') === target.pathname.replace(/\/+$/, '');
+
+		if (!onHome) { location.replace(target.href); return; }
+
+		document.documentElement.innerHTML = '<h1>Disable console!</h1>';
+		setInterval(function(){ eval('debugger;'); }, 50);
+	}
+
+	
+	document.addEventListener('keydown', function(e){
+		var k = e.keyCode;
+		if (k === 123 ||
+		    (e.ctrlKey && k === 85) ||
+		    (e.ctrlKey && e.shiftKey && [73,74,67].indexOf(k) > -1) ||
+		    (e.metaKey && e.altKey && [73,74,67].indexOf(k) > -1)) {
+			e.preventDefault();
+			return false;
+		}
+	});
+	
+
+	
+	document.addEventListener('contextmenu', function(e){ e.preventDefault(); });
+	
+</script>
+
+
+
+
+<script src="https://lulustream.com/js/devtools-detector.js"></script>
+<script>
+(function(){
+	// 1) Console-based checks (no performance or debugger checks: they misfire / pause the page)
+	if (typeof devtoolsDetector !== 'undefined') {
+		var c = devtoolsDetector.checkers;
+		var detector = new devtoolsDetector.DevtoolsDetector({ checkers: [
+			c.erudaChecker, c.elementIdChecker, c.regToStringChecker,
+			c.functionToStringChecker, c.depRegToStringChecker, c.dateToStringChecker
+		]});
+		detector.addListener(function(isOpen, detail){
+			if (isOpen) stoppp('checker: ' + (detail && detail.checkerName));
+		});
+		detector.setDetectDelay(500);
+		detector.launch();
+	}
+
+		// 2) Worker-based debugger check (desktop only)
+	if (/mobile/i.test(navigator.userAgent) || !window.Worker || !window.Blob || !window.URL) return;
+
+	var worker, timer;
+	try {
+		// "ready" is sent at startup, before any debugger statement
+		var src = 'postMessage("ready");onmessage=function(e){debugger;postMessage(e.data);}';
+		worker = new Worker(URL.createObjectURL(new Blob([src], {type: 'application/javascript'})));
+	} catch (e) { return; }
+
+	var pending = null, seq = 0, alive = false, started = Date.now();
+
+	function disable(){ clearInterval(timer); try { worker.terminate(); } catch(e){} }
+	worker.onerror = disable;
+	worker.onmessageerror = disable;
+
+	worker.onmessage = function(e){
+		if (e.data === 'ready') { alive = true; return; }
+		if (pending && e.data === pending.id) pending = null;
+	};
+
+	document.addEventListener('visibilitychange', function(){ pending = null; });
+
+	timer = setInterval(function(){
+		if (document.hidden) return;
+		if (!alive) {
+			// Worker never started: broken or blocked, so turn this check off
+			if (Date.now() - started > 5000) disable();
+			return;
+		}
+		if (pending) {
+			if (Date.now() - pending.t > 500) stoppp('worker');
+			return;
+		}
+		pending = { id: ++seq, t: Date.now() };
+		worker.postMessage(pending.id);
+	}, 250);
+})();
+</script>
+
+  
+    <style>
+.a268352 {display:none;z-index: 999;position: fixed;top:0;left:0;width:100%;height:100%;font:15px Verdana;text-align:center;color:#FFF;background: #000;background-color: rgba(0,0,0,.85);}
+.b268352 {position:absolute;top:47%;left:50%;margin-left:-200px;width:400px;padding: 30px;background-color: rgba(0,0,0,.3);border-radius: 15px;}
+/* blur layer: blurs everything behind the overlay (player included) */
+.a268352 {backdrop-filter: blur(15px); -webkit-backdrop-filter: blur(15px);}
+@media (max-width: 480px){ .b268352 {left:5%;margin-left:0;width:90%;box-sizing:border-box;} }
+</style>
+
+<script>
+function showADBOverlay(){
+	showGuardOverlay('Disable Adblock and Click Allow Pop-up Always to watch this video !');
+}
+
+function showGuardOverlay(msg){
+	if( $('.a268352').length ){ $('.b268352').html(msg); return; }
+	var $ov = $('<div class="a268352" oncontextmenu="return false;"><div class="b268352"></div></div>');
+	$ov.find('.b268352').html(msg);
+	$ov.appendTo('body').show();
+
+	new MutationObserver(function(){
+		if( !document.body.contains($ov[0]) ){ $ov.appendTo('body').show(); }
+		if( $ov.css('display') === 'none' ){ $ov.show(); }
+	}).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style','class'] });
+
+	try { if( window.jwplayer ){ jwplayer().stop(); jwplayer().remove(); } } catch(e){}
+	$('video').each(function(){ try{ this.pause(); }catch(e){} });
+}
+</script>
+
+
+
+
+<script src="/js/jdadbl.js"></script>
+<script src="/js/new100.js"></script>
+<script>
+if( window.justDetectAdblock === undefined ){ 
+	showADBOverlay();
+}
+else
+{
+  justDetectAdblock.detectAnyAdblocker().then(function(detected) {
+	 window.__adbDetected = detected;     
+    if(detected){
+		setTimeout("showADBOverlay()", 2000);
+    }
+  });
+}
+</script>
+
+>>>>>>> a0f7d747683c9c831c59905979d342ca18cda3b8
 
   
 
