@@ -1,0 +1,20 @@
+{
+  "code": "5kwx8raufefr",
+  "premium_only": false,
+  "download_allowed": true,
+  "allowed_countries": "All",
+  "banned_countries": "All",
+  "embed_domain_allowed": "",
+  "subtitle": {
+    "autoplay": false,
+    "language": "Select"
+  },
+  "audio_autoplay": false,
+  "download_button": false,
+  "vpn_access_disabled": false,
+  "residential_proxy_access_disabled": false,
+  "ads_mode": "0",
+  "ads_mode_dl": "0",
+  "captcha_required": true,
+  "cache_status": "hit"
+}

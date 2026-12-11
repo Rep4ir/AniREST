@@ -1,0 +1,8 @@
+fastapi>=0.115,<1
+uvicorn[standard]>=0.30
+pydantic>=2.7,<3
+pydantic-settings>=2.2,<3
+curl_cffi>=0.7
+redis>=5.0
+yt-dlp>=2024.8
+cryptography>=42

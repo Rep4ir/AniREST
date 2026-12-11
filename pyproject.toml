@@ -1,0 +1,18 @@
+[project]
+name = "anirest"
+version = "0.1.0"
+requires-python = ">=3.11"
+description = "API REST personal que alimenta extensiones de Seanime"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
