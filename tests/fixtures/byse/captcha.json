@@ -1,0 +1,7 @@
+{
+  "pow_nonce": "b56b2353ab0ba3ff961a5c015be71950",
+  "pow_difficulty": 16,
+  "pow_token": "dSy2jEzY-ukgPXBFKxlAwwZdE5q3ewy69c1EQ1VgaVAbEuHDxSWhNc_t16mD6w7Q7kYTHVsDoGmNGL66cG-coQuhaRnPW7SwRBcNOs3o17DxAbaNe5OTp1GF6RRZOuQsqkD5hCDwR3z9Goo6L_ws6SlvAhWFIKvF2nGyntsyby06poFn9nv8QHjFGtMKRAwiuVu-JJM",
+  "expires_in": 1800,
+  "algorithm": "sha256-leading-zero-bits"
+}

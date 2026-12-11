@@ -1,0 +1,17 @@
+{
+  "sources": [
+    {
+      "quality": "o",
+      "label": "Original",
+      "mime_type": "application/vnd.apple.mpegurl",
+      "url": "https://edge1-moscow-sprintcdn.owphbf24.com/hls2/01/08997/5kwx8raufefr_o/master.m3u8?t=zxL9xF1LC4nnjHuB6czLNFpMC1zeC-93WscvmdrSG7w&s=1796961175&e=10800&f=44986646&srv=1055&asn=14618&sp=4000&p=0",
+      "bitrate_kbps": 960,
+      "height": 0,
+      "size_bytes": 994046966
+    }
+  ],
+  "tracks": [],
+  "poster_url": "https://img-place.com/5kwx8raufefr_xt.jpg",
+  "generated_at": "2026-12-11T03:52:55.373367327Z",
+  "expires_at": "2026-12-11T04:07:55.373367501Z"
+}
