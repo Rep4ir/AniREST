@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api import router
 from app.cache import create_cache
@@ -81,6 +83,9 @@ def create_app() -> FastAPI:
         return {"status": "ok"}
 
     app.include_router(router)
+    extension_dir = Path(__file__).resolve().parent.parent / "extension"
+    if extension_dir.is_dir():
+        app.mount("/extension", StaticFiles(directory=extension_dir), name="extension")
     return app
 
 

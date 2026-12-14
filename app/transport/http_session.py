@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
@@ -43,6 +43,16 @@ class HttpResponse:
     def json(self) -> Any:
         """Cuerpo deserializado como JSON."""
         return json.loads(self.text)
+
+
+@dataclass(slots=True)
+class HttpStream:
+    """Respuesta en streaming: cabeceras ya leídas, cuerpo por trozos."""
+
+    status: int
+    headers: Mapping[str, str]
+    chunks: AsyncIterator[bytes]
+    close: Callable[[], Awaitable[None]]
 
 
 @dataclass(slots=True)
@@ -255,6 +265,43 @@ class HttpSession:
                 content=response.content,
                 headers=dict(response.headers),
             )
+
+    async def open_stream(
+        self, url: str, *, headers: Mapping[str, str] | None = None
+    ) -> HttpStream:
+        """GET en streaming con la misma sesión (cookies y rate-limit compartidos).
+
+        Sin reintentos ni anti-bot: es para servir vídeo ya resuelto. El llamador
+        debe invocar `close()` al terminar.
+        """
+        domain = urlsplit(url).netloc or url
+        if self._limiter is not None:
+            await self._limiter.acquire(url)
+        prepared = await self._prepare(domain, headers, None)
+        try:
+            response = await self._ensure_session().request(
+                "GET",
+                url,
+                headers=prepared.headers,
+                cookies=prepared.cookies or None,
+                impersonate=self._impersonate,
+                timeout=self._timeout,
+                stream=True,
+            )
+        except RequestsError as exc:
+            raise ProviderError(f"Fallo de red en {url}: {exc}") from exc
+        except TimeoutError as exc:
+            raise ProviderTimeout(f"Timeout en {url}") from exc
+
+        async def close() -> None:
+            await response.aclose()
+
+        return HttpStream(
+            status=response.status_code,
+            headers=dict(response.headers),
+            chunks=response.aiter_content(),
+            close=close,
+        )
 
     async def close(self) -> None:
         """Cierra el cliente subyacente."""

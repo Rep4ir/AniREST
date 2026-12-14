@@ -102,9 +102,26 @@ def _number(value: Any) -> float | None:
         return None
 
 
+_ALIASES = {
+    "SUB": {"sub", "subtitulado", "japones", "japonés"},
+    "LAT": {"lat", "latino", "dub", "doblaje"},
+    "CAST": {"cast", "esp", "castellano", "españa", "espana", "spain", "es-es"},
+}
+
+
+def _canonical(value: str) -> str | None:
+    """Idioma canónico (`SUB`/`LAT`/`CAST`) de un alias, o `None` si no se conoce."""
+    lowered = value.strip().lower()
+    for language, aliases in _ALIASES.items():
+        if lowered in aliases:
+            return language
+    return None
+
+
 def _language(player: dict[str, Any]) -> str:
-    """Idioma del reproductor tal y como lo nombra el sitio (`SUB` / `LAT`)."""
-    return _text(player, "language", "languaje").upper()
+    """Idioma del reproductor, canónico si se reconoce (`SUB` / `LAT` / `CAST`)."""
+    raw = _text(player, "language", "languaje")
+    return _canonical(raw) or raw.upper()
 
 
 def _is_visible(player: dict[str, Any]) -> bool:
@@ -117,11 +134,10 @@ def _normalize_server(server: str) -> str | None:
     value = server.strip().lower()
     if value in {"", DEFAULT_SERVER}:
         return None
-    if value in {"sub", "subtitulado", "japones", "japonés"}:
-        return "SUB"
-    if value in {"lat", "latino", "dub", "doblaje"}:
-        return "LAT"
-    raise ProviderError(f"Servidor desconocido: {server}")
+    language = _canonical(value)
+    if language is None:
+        raise ProviderError(f"Servidor desconocido: {server}")
+    return language
 
 
 class AnimeLatinoHDProvider(BaseProvider):
@@ -130,9 +146,9 @@ class AnimeLatinoHDProvider(BaseProvider):
     name = "animelatinohd"
 
     def get_settings(self) -> Settings:
-        """El sitio separa las fuentes por idioma (`SUB` y `LAT`)."""
+        """El sitio separa las fuentes por idioma (`SUB`, `LAT` y `CAST`)."""
         return Settings(
-            episode_servers=["SUB", "LAT"],
+            episode_servers=["SUB", "LAT", "CAST"],
             supports_dub=True,
         )
 

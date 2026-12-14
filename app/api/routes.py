@@ -7,6 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, Request
 
+from app.api.proxy import proxy_server, proxy_urls
 from app.errors import AniRestError, ExtractorError, ProviderError, ProviderNotFound
 from app.extractors.probe import drop_dead_sources
 from app.providers.base import BaseProvider
@@ -136,6 +137,7 @@ async def episode_server(
             budget=settings.source_probe_timeout,
         )
         result = result.model_copy(update={"video_sources": sources})
+        result = proxy_server(settings, result)
     await cache.set_json(
         key, result.model_dump(mode="json", by_alias=True), settings.stream_ttl
     )
@@ -175,7 +177,9 @@ async def stream(
         return StreamResolution.model_validate(cached)
 
     sources = await resolver.resolve(url, referer)
-    result = StreamResolution(url=url, video_sources=sources)
+    result = StreamResolution(
+        url=url, video_sources=sources, proxy_urls=proxy_urls(settings, sources)
+    )
     await cache.set_json(
         key, result.model_dump(mode="json", by_alias=True), settings.stream_ttl
     )

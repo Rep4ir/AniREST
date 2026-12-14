@@ -131,3 +131,13 @@ esos enlaces; esta extensión sirve para validar la cadena completa antes de eso
 | `provider.ts` | Plantilla del proveedor; los huecos los rellena el generador |
 | `build_manifest.py` | Genera el JSON instalable |
 | `dist/` | Salida generada (ignorada por git) |
+
+## Instalación sin `http.server` (v1.1.0)
+
+El repositorio incluye `extension/anirest-animelatinohd.json` ya generado
+(`SUB, LAT, CAST`, base `http://192.168.1.136:8000`) y AniREST lo sirve en
+`/extension/anirest-animelatinohd.json`. En Seanime: *Extensions* → *Add extensions* →
+`http://192.168.1.136:8000/extension/anirest-animelatinohd.json` → *Find* → *Install*.
+Si Seanime no puede alcanzar esa IP, regenera con otra `--base-url`/`--manifest-uri`.
+Alternativa sin red: copia el `.json` a la carpeta `extensions` del directorio de datos
+de Seanime y reinicia Seanime.

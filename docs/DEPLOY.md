@@ -170,3 +170,18 @@ Debe responder `{"videoSources":[{"type":"m3u8",...}]}`. Si devuelve
   respeta, hace falta el proxy de vídeo (fase 7.5 del `PLAN.md`).
 - **Caché vacía tras reiniciar.** Normal si Redis no está configurado: la caché
   en memoria vive en el proceso.
+
+## Proxy de vídeo (hosts que exigen sesión)
+
+Apagado por defecto. Para activarlo en `.env`:
+
+```
+ANIREST_PROXY_BASE_URL=http://192.168.1.136:8000   # URL que ve el servidor de Seanime
+ANIREST_PROXY_SECRET=<cadena aleatoria larga>
+ANIREST_PROXY_HOSTS=tnmr.org,streamtape.com          # o * para todos
+```
+
+`episode-server` sustituye entonces la `url` de esas fuentes por
+`/stream/proxy?...`, un enlace firmado (HMAC) con caducidad (`ANIREST_PROXY_LINK_TTL`).
+Si Seanime y AniREST corren en el mismo servidor, usa la IP de la LAN en
+`PROXY_BASE_URL` para que el vídeo no pase por el túnel de Cloudflare.

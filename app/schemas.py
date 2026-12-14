@@ -97,6 +97,7 @@ class ProviderSummary(ApiModel):
 class StreamResolution(ApiModel):
     url: str
     video_sources: list[VideoSource] = Field(default_factory=list)
+    proxy_urls: dict[str, str] = Field(default_factory=dict)
 
 
 class EpisodeLookup(ApiModel):

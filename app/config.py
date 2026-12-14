@@ -45,6 +45,12 @@ class AppSettings(BaseSettings):
     source_probe_timeout: float = 4.0
     node_binary: str = "node"
 
+    proxy_base_url: str = ""
+    proxy_secret: str = ""
+    proxy_hosts: str = ""
+    proxy_referer: str = ""
+    proxy_link_ttl: int = 6 * HOUR
+
     byparr_url: str = ""
     byparr_timeout: float = 60.0
 

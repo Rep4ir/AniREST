@@ -71,7 +71,7 @@ def options(query: str = "naruto", **media: object) -> SearchOptions:
 def test_settings_exposes_both_languages() -> None:
     provider, _ = provider_with({})
     settings = provider.get_settings()
-    assert settings.episode_servers == ["SUB", "LAT"]
+    assert settings.episode_servers == ["SUB", "LAT", "CAST"]
     assert settings.supports_dub is True
 
 
@@ -192,3 +192,19 @@ def test_payload_unwraps_flight_escapes() -> None:
 
     assert isinstance(payload, list)
     assert payload[0]["slug"] == "the-last-naruto-the-movie"
+
+
+async def test_cast_is_an_accepted_server() -> None:
+    provider, _ = provider_with({"/ver/": html_response("episode.html")})
+    episode = EpisodeDetails(id="x:1", number=1, url=f"{BASE_URL}/ver/x/1")
+
+    for alias in ("CAST", "castellano", "es-es"):
+        with pytest.raises(ProviderError, match="no tiene fuentes"):
+            await provider.find_episode_server(episode, alias)
+
+
+def test_site_language_esp_maps_to_cast() -> None:
+    from app.providers.animelatinohd import _language, _normalize_server
+
+    assert _language({"language": "ESP"}) == "CAST"
+    assert _normalize_server("esp") == "CAST"

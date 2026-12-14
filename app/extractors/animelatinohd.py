@@ -13,6 +13,7 @@ Capturas reales del 2026-12-11 en `tests/fixtures/animelatinohd/bridge.html`,
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
@@ -36,6 +37,17 @@ PACKED_RE = re.compile(
 )
 FILE_RE = re.compile(r"""file\s*:\s*["'](https?://[^"']+)["']""")
 MEDIA_RE = re.compile(r"""https?://[^"'\s<>\\]+\.(?:m3u8|mp4)[^"'\s<>\\]*""")
+
+DEMO_MARKERS = (
+    "test-videos.co.uk",
+    "bigbuckbunny",
+    "big_buck_bunny",
+    "sample-videos.com",
+    "/demo/",
+    "w3schools.com",
+)
+
+logger = logging.getLogger(__name__)
 
 
 def _decode(value: str, base: int) -> int | None:
@@ -66,17 +78,29 @@ def unpack(script: str) -> str:
     return re.sub(r"\b\w+\b", replace, match.group(1))
 
 
+def is_demo(url: str) -> bool:
+    """`True` si la URL es un vídeo de muestra (placeholder del reproductor)."""
+    lowered = url.lower()
+    return any(marker in lowered for marker in DEMO_MARKERS)
+
+
 def media_url(html: str) -> str | None:
-    """URL de vídeo del `file:` del reproductor, o la primera que aparezca."""
+    """URL de vídeo del `file:` del reproductor, o la primera que aparezca.
+
+    Ignora los vídeos de muestra que los reproductores llevan en el HTML antes de
+    cargar el real; si solo hay de esos devuelve `None`.
+    """
     plain = unpack(html)
-    files = FILE_RE.findall(plain)
+    files = [url for url in FILE_RE.findall(plain) if not is_demo(url)]
     for url in files:
         if ".m3u8" in url or ".mp4" in url:
             return url
     if files:
         return files[0]
-    found = MEDIA_RE.search(plain)
-    return found.group(0) if found else None
+    for found in MEDIA_RE.finditer(plain):
+        if not is_demo(found.group(0)):
+            return found.group(0)
+    return None
 
 
 def _source_type(url: str) -> VideoSourceType:
@@ -98,7 +122,7 @@ def _sources(url: str, label: str | None = None) -> list[VideoSource]:
 async def _delegate(
     iframe: str, referer: str, source: BaseExtractor
 ) -> list[VideoSource]:
-    """Prueba los demás extractores: una SPA resuelve el vídeo por su API."""
+    """Prueba los extractores concretos que reconocen el iframe."""
     for extractor_cls in EXTRACTORS:
         if isinstance(source, extractor_cls) or not extractor_cls.name:
             continue
@@ -109,10 +133,13 @@ async def _delegate(
             continue
         try:
             sources = await candidate.extract(iframe, referer=referer)
-        except ExtractorError:
+        except ExtractorError as error:
+            logger.debug("%s no resolvió %s: %s", extractor_cls.name, iframe, error)
             continue
         if sources:
+            logger.info("%s resolvió %s", extractor_cls.name, iframe)
             return sources
+        logger.debug("%s no devolvió fuentes para %s", extractor_cls.name, iframe)
     return []
 
 
@@ -165,15 +192,24 @@ class AnimelatinoBridgeExtractor(BaseExtractor):
         played: list[str] = []
         for iframe in iframes[:MAX_IFRAMES]:
             played.append(urlparse(iframe).hostname or iframe)
-            player = await http.get(iframe, headers={"Referer": url})
-            if not player.ok:
-                continue
-            found = media_url(player.text)
-            if found:
-                return _sources(found)
             sources = await _delegate(iframe, url, self)
             if sources:
                 return sources
+            player = await http.get(iframe, headers={"Referer": url})
+            if not player.ok:
+                logger.debug("iframe %s respondió %s", iframe, player.status)
+                continue
+            found = media_url(player.text)
+            if found:
+                logger.info("media_url resolvió %s", iframe)
+                return _sources(found)
+            from app.extractors.voe import find_sources, looks_like_voe
+
+            if looks_like_voe(player.text):
+                sources = find_sources(player.text)
+                if sources:
+                    logger.info("voe (por contenido) resolvió %s", iframe)
+                    return sources
         raise ExtractorError(
             "Ningún reproductor del bridge dio una URL de vídeo "
             f"(probados: {', '.join(played)})"
