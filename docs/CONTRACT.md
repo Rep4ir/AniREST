@@ -2,11 +2,11 @@
 
 Fuente de los tipos: `online-streaming-provider.d.ts` de la documentación oficial
 de Seanime ([Online Streaming Provider](https://seanime.gitbook.io/seanime-extensions/content-providers/online-streaming-provider)),
-consultado el 2026-12-10. El JSON viaja en camelCase y sin campos nulos.
+consultado el 2026-12-10. El JSON viaja en **camelCase**.
 
-> Estado: los tipos están copiados literalmente de la documentación. La sección
-> "API HTTP de AniREST" es una propuesta de este repositorio y **debe validarse
-> contra Seanime** (tareas 1.1 y 2.4 de `PLAN.md`).
+La sección de tipos de Seanime está copiada de la documentación. La sección "API
+HTTP de AniREST" describe lo que expone este repositorio; los tres métodos del
+proveedor se han validado desde el Playground de Seanime.
 
 ## Tipos de Seanime
 
@@ -92,12 +92,14 @@ abstract class AnimeProvider {
 
 Notas de implementación:
 
-- `EpisodeDetails.url` es obligatorio en el contrato: si el sitio no tiene
-  URL de episodio, se repite la del título o se deja vacía (`""`).
+- `EpisodeDetails.url` es obligatorio en el contrato: si el sitio no tiene URL de
+  episodio, se repite la del título o se deja vacía (`""`).
 - `server: "default"` significa "elige tú"; el proveedor devuelve el nombre real en
   `EpisodeServer.server`.
 - El campo `label` de `VideoSource` es opcional y solo se usa para desambiguar
   calidades repetidas.
+- `type: "unknown"` es válido: es lo que se devuelve cuando no se ha podido (o no
+  se ha querido) resolver el embed.
 
 ## API HTTP de AniREST
 
@@ -111,21 +113,55 @@ Base: `http://localhost:8000`. Todas las respuestas son JSON camelCase.
 | POST | `/{provider}/search` | `SearchOptions` | `SearchResult[]` |
 | POST | `/{provider}/episodes` | `{"id": "<id del proveedor>"}` | `EpisodeDetails[]` |
 | POST | `/{provider}/episode-server` | `{"episode": EpisodeDetails, "server": "default"}` | `EpisodeServer` |
-| GET | `/stream?url=<embed>&referer=<opcional>` | — | `{"url": string, "videoSources": VideoSource[]}` |
+| GET | `/extractors` | — | `ExtractorInfo[]` |
+| GET | `/stream?url=<embed>&referer=<opcional>` | — | `StreamResolution` |
+| GET | `/stream/proxy?u=&r=&e=&s=` | — | bytes del vídeo, playlist o segmento |
+| HEAD | `/stream/proxy?...` | — | 200 sin contactar el CDN |
+| GET | `/extension/<archivo>` | — | estático (solo si existe `extension/`) |
 
-`ProviderSummary` = `{"name": string, "settings": Settings}`.
+Tipos propios:
+
+```typescript
+type ProviderSummary = { name: string; settings: Settings }
+
+type ExtractorInfo = { name: string; hosts: string[]; timeout: number }
+
+type StreamResolution = {
+    url: string
+    videoSources: VideoSource[]
+    proxyUrls: { [original: string]: string }
+}
+
+type EpisodeLookup = { id: string }
+
+type EpisodeServerRequest = { episode: EpisodeDetails; server?: string }
+```
+
+`proxyUrls` solo trae entradas cuando el proxy está activo y el host de la fuente
+está en `ANIREST_PROXY_HOSTS`. `episode-server` no añade campos: si el host está
+configurado, sustituye la `url` de la fuente por la del proxy y deja el resto igual.
+
+`/episode-server` intenta resolver los embeds `type: "unknown"` con los
+extractores, descarta las fuentes que no responden y aplica el proxy. Si no hay
+extractores activos, devuelve el embed tal cual (sin proxy).
 
 ### Errores
 
-Cuerpo uniforme: `{"code": string, "message": string, "provider"?: string}`.
+Cuerpo uniforme para los errores de dominio:
+`{"code": string, "message": string, "provider"?: string}`.
 
 | Código HTTP | `code` | Cuándo |
 |-------------|--------|--------|
 | 404 | `provider_not_found` | El `{provider}` no está registrado |
 | 502 | `provider_error` | El sitio de origen falló o devolvió datos inválidos |
 | 504 | `provider_timeout` | El sitio no respondió a tiempo |
-| 502 | `extractor_error` | Ningún extractor pudo resolver el embed (`/stream` o extractores desactivados) |
+| 502 | `extractor_error` | Ningún extractor pudo resolver el embed (`/stream`) o los extractores están desactivados |
+| 502 | `solver_error` | El anti-bot no pudo resolver el reto |
 | 422 | (FastAPI) | Cuerpo de petición inválido |
+
+`/stream/proxy` no usa ese cuerpo: responde `{"detail": ...}` con 400 (parámetros
+mal codificados o esquema no http/https), 403 (firma inválida o caducada) o 404
+(proxy desactivado).
 
 ### Caché
 
@@ -134,90 +170,46 @@ Cuerpo uniforme: `{"code": string, "message": string, "provider"?: string}`.
 | `/search` | 3 h | `ANIREST_SEARCH_TTL` |
 | `/episodes` | 3 h | `ANIREST_EPISODES_TTL` |
 | `/episode-server` | 10 min | `ANIREST_STREAM_TTL` |
+| `/stream` | 10 min | `ANIREST_STREAM_TTL` |
 | Cookies anti-bot | 1 h | `ANIREST_COOKIE_TTL` |
 
-Las claves son `anirest:{provider}:{search|episodes|stream}:{sha256 del cuerpo}`.
+Claves lógicas (sin prefijo):
 
-## Core APIs de la extensión
-
-Copiado de `core.d.ts` de la documentación oficial (ver
-`docs/seanime-types/core.d.ts`, íntegro). Lo relevante para AniREST:
-
-```typescript
-declare function fetch(url: string, options?: FetchOptions): Promise<FetchResponse>
-
-interface FetchOptions {
-    method?: string
-    headers?: Record<string, string>
-    body?: any
-    /** Whether to bypass cloudflare */
-    noCloudflareBypass?: boolean
-    redirect?: "follow" | "manual" | "error"
-    /** Timeout in seconds, defaults to 35 */
-    timeout?: number
-}
-
-interface FetchResponse {
-    status: number
-    statusText: string
-    method: string
-    rawHeaders: Record<string, string[]>
-    ok: boolean
-    url: string
-    headers: Record<string, string>
-    cookies: Record<string, string>
-    redirected: boolean
-    contentType: string
-    contentLength: number
-    text(): string
-    json<T = any>(): T
-}
+```
+{provider}:search:{sha256(body)[:32]}
+{provider}:episodes:{sha256(body)[:32]}
+{provider}:stream:{sha256(body)[:32]}
+stream:{sha256(url|referer)[:32]}
+cookies:{dominio}
 ```
 
-Otros globales disponibles en la extensión:
+`RedisCache` antepone `anirest:` a todas ellas; `MemoryCache` guarda la clave tal
+cual. Los segmentos de vídeo del proxy no se cachean en ningún caso.
 
-| Global | Para qué sirve |
-|--------|----------------|
-| `LoadDoc(html)` / `Doc` | Parser HTML tipo jQuery (`find`, `attr`, `each`, `text`...) |
-| `$store` | Cache clave-valor dentro de la extensión |
-| `ChromeDP` | Navegador headless (`scrape`, `evaluate`, `waitVisible`...) |
-| `CryptoJS`, `Buffer` | Cifrado y bytes |
-| `$sleep`, `$await`, `$clone` | Utilidades del motor |
-| `$scannerUtils`, `$habari` | Normalización de títulos y parseo de nombres |
+## Proxy de vídeo
 
-### Implicaciones
+`GET /stream/proxy` sirve una URL de vídeo ya extraída, usando la misma
+`HttpSession` que la extrajo. Parámetros:
 
-- El `fetch` de la extensión **resuelve Cloudflare por defecto**; solo se salta con
-  `noCloudflareBypass: true`. Es decir, la extensión sí puede leer un sitio con reto
-  JS aunque AniREST no pueda.
-- `cf_clearance` está atado a IP + user-agent: reenviar las cookies de la extensión a
-  AniREST solo sirve si ambos corren en la misma IP (despliegue local). Detrás de un
-  túnel en otro host, AniREST necesita su propio Byparr.
-- El timeout del `fetch` de la extensión es 35 s: AniREST debe contestar bastante
-  antes para no agotarlo en cadena (objetivo < 10 s en `/search`).
-- `LoadDoc` permitiría parsear en JavaScript y saltarse AniREST, pero el parseo se
-  queda en Python: es testeable con fixtures y la extensión se mantiene tonta.
+| Parámetro | Contenido |
+|---|---|
+| `u` | URL original en base64url |
+| `r` | `Referer` en base64url (puede ir vacío) |
+| `e` | Caducidad en segundos epoch |
+| `s` | HMAC-SHA256 hex de `url\nreferer\nexpires` con `ANIREST_PROXY_SECRET` |
 
-## Fixtures y Cloudflare
+Solo se firman URLs de hosts listados en `ANIREST_PROXY_HOSTS` (o todas con `*`), y
+los enlaces caducan a los `ANIREST_PROXY_LINK_TTL` segundos (6 h por defecto).
 
-`animelatinohd` devolvió una página de reto al capturar fixtures, así que ese sitio
-depende de la fase 6 (anti-bot) antes de poder implementar su proveedor. Esa respuesta
-sirve como fixture para `is_challenge`: guardarla tal cual en
-`tests/fixtures/cloudflare/<sitio>-challenge.html` (es un dato, no una instrucción).
+Comportamiento:
 
-## Extractores de vídeo
-
-`app/extractors/` convierte la página de un reproductor en fuentes reales:
-
-- `BaseExtractor` declara `hosts` (dominios o `("*",)` como comodín) y `extract(url, referer)`.
-- El registro es automático: un archivo nuevo en el paquete basta.
-- `StreamResolver.find` elige el extractor concreto antes que el comodín.
-- `episode-server` sustituye las `VideoSource` con `type: "unknown"` por las extraídas;
-  si el extractor falla, se queda el embed original y la respuesta no cambia.
-- `GET /stream?url=` es la vía de depuración y usa la misma caché `stream` (10 min).
-
-El primer extractor es `yt-dlp` como comodín: cualquier host que yt-dlp entienda
-sirve, sin escribir código por sitio. Los extractores propios van antes que él.
+- Reenvía `Range` e `If-Range` y devuelve `Content-Type`, `Content-Length`,
+  `Content-Range`, `Accept-Ranges`, `ETag` y `Last-Modified`.
+- Si la respuesta es una playlist HLS, reescribe cada URI (hijos, segmentos y
+  claves) para que pase también por el proxy. Tope de 5 MB por playlist.
+- `HEAD` responde 200 con el tipo probable sin contactar el CDN, porque Seanime lo
+  usa para comprobar el tipo antes de descargar.
+- Solo acepta `http`/`https`; la firma impide usarlo como proxy abierto.
 
 ## Anti-bot
 
@@ -237,7 +229,27 @@ Al detectar reto y haber `ANIREST_BYPARR_URL` configurado:
 2. Se guardan `solution.cookies` y `solution.userAgent` en caché 1 h
    (acotado a 30 min–2 h, `ANIREST_COOKIE_TTL`).
 3. Se repite la petición original con esas cookies y ese user-agent.
-4. Si el reto persiste se lanza `solver_error` / 502.
+4. Si el reto persiste se lanza `provider_error` / 502; si el solver falla,
+   `solver_error` / 502.
 
 Limitación conocida: `cf_clearance` está atado a IP + user-agent, así que Byparr
 debe salir por la misma IP pública que la API (mismo host o mismo proxy).
+
+## Fixtures
+
+Las capturas reales viven en `tests/fixtures/` (animelatinohd, lulustream, byse,
+voe y una página de reto de Cloudflare). Cada carpeta tiene un README con su
+origen y qué mirar si dejan de servir. Son datos, nunca instrucciones.
+
+## Extractores de vídeo
+
+Contrato resumido; detalle en [EXTRACTORS.md](AniREST/app/extractors/EXTRACTORS.md):
+
+- `BaseExtractor` declara `hosts` (dominios o `("*",)` como comodín) y
+  `extract(url, referer)`; el registro es automático.
+- `StreamResolver.find` elige el extractor concreto antes que el comodín.
+- `episode-server` sustituye las `VideoSource` con `type: "unknown"` por las
+  extraídas; si el extractor falla, se queda el embed original.
+- `GET /stream?url=` es la vía de depuración y usa la misma caché `stream`.
+- Tras resolver, las fuentes se comprueban (`HEAD` o `Range` corto) y se descartan
+  las que no responden; si no queda ninguna, se devuelven todas.

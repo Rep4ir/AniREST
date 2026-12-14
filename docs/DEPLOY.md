@@ -1,7 +1,7 @@
 # Despliegue de AniREST
 
-AniREST es un contenedor sin estado: el vídeo, los proveedores y los extractores
-corren dentro de la API, y Redis y Byparr son servicios aparte. La imagen es
+AniREST es un contenedor sin estado: proveedores, extractores y proxy corren
+dentro de la API, y Redis y Byparr son servicios aparte. La imagen es
 multi-arquitectura (x86_64 y ARM64) porque la base es Debian Bookworm y Node se
 instala desde `apt`.
 
@@ -12,6 +12,7 @@ Archivos implicados:
 | `Dockerfile` | Imagen de la API (Python 3.12 + Node 18, usuario sin privilegios, healthcheck). |
 | `docker-compose.yml` | Stack local o de VPS: `api` + `redis` + `byparr`. |
 | `.dockerignore` | Deja fuera tests, docs y `.env` de la imagen. |
+| `scripts/probe_source.py` | Diagnóstico de un CDN que responde 403. |
 
 ## Variables de entorno
 
@@ -25,17 +26,21 @@ contenedor. Las que importan en un despliegue:
 | `ANIREST_HTTP_IMPERSONATE` | `chrome` | Perfil TLS de `curl_cffi`. |
 | `ANIREST_HTTP_TIMEOUT` | `15` | Segundos por petición al sitio. |
 | `ANIREST_HTTP_RETRIES` | `2` | Reintentos simples. |
-| `ANIREST_EXTRACTORS_ENABLED` | `true` | `false` deja los embeds sin resolver. |
-| `ANIREST_EXTRACTOR_TIMEOUT` | `20` | No lo bajes: Byse suma el proof-of-work y el resolver añade 5 s de margen. |
+| `ANIREST_EXTRACTORS_ENABLED` | `true` | `false` deja los embeds sin resolver y desactiva también el proxy. |
+| `ANIREST_EXTRACTOR_TIMEOUT` | `20` | Timeout por extractor; el resolver añade 5 s. Byse hereda este valor y su PoW puede ir justo: súbelo si falla por tiempo. |
 | `ANIREST_SOURCE_PROBE_TIMEOUT` | `4` | Segundos por fuente al comprobar que responde en `/episode-server`. `0` desactiva la comprobación. |
 | `ANIREST_NODE_BINARY` | `node` | Ruta a Node si no está en el `PATH` o se llama distinto. |
 | `ANIREST_BYPARR_TIMEOUT` | `60` | Lo que puede tardar Byparr en resolver un reto. |
 | `ANIREST_COOKIE_TTL` | `3600` | Vida de las cookies `cf_clearance` (30 min–2 h). |
+| `ANIREST_PROXY_BASE_URL` | vacío | URL pública/local del proxy. Vacío = proxy apagado. |
+| `ANIREST_PROXY_SECRET` | vacío | Secreto HMAC de los enlaces del proxy. Obligatorio para activarlo. |
+| `ANIREST_PROXY_HOSTS` | vacío | Hosts que se reescriben (separados por comas) o `*` para todos. |
+| `ANIREST_PROXY_REFERER` | vacío | Fuerza el `Referer` hacia el CDN; si está vacío se usa el de `EpisodeServer.headers`. |
+| `ANIREST_PROXY_LINK_TTL` | `21600` | Caducidad de los enlaces firmados (6 h). |
 
-No hace falta definir `ANIREST_EXTRACTOR_TIMEOUT` en compose: el valor por
-defecto ya es el bueno. Si el CDN de un sitio exige `Referer` (es el caso de
-animelatinohd), no hay variable que lo cambie: lo manda el proveedor en
-`EpisodeServer.headers`.
+No hace falta definir `ANIREST_EXTRACTOR_TIMEOUT` en compose: el valor por defecto
+ya es el bueno. Si el CDN de un sitio exige `Referer` (es el caso de
+animelatinohd), el proveedor lo manda en `EpisodeServer.headers`.
 
 ## Opción A — Docker Compose
 
@@ -63,6 +68,11 @@ Para parar y borrar:
 docker compose down
 ```
 
+La imagen copia solo `app/`, así que **no incluye `extension/`**: el JSON de la
+extensión no se sirve desde `/extension` dentro del contenedor. Sírvelo aparte
+(por ejemplo con `python -m http.server` desde el checkout) o añade el `COPY` que
+falte en el `Dockerfile` si lo quieres dentro.
+
 ## Opción B — Coolify
 
 Coolify puede construir el `Dockerfile` o desplegar el `docker-compose.yml`
@@ -73,7 +83,7 @@ red y los nombres que espera la API.
    `docker-compose.yml` (o apunta al repositorio si lo tienes en Git).
 2. En *Environment Variables* no hace falta nada: el compose ya define
    `ANIREST_REDIS_URL` y `ANIREST_BYPARR_URL`. Añade solo lo que quieras cambiar
-   (por ejemplo `ANIREST_HTTP_IMPERSONATE`).
+   (por ejemplo `ANIREST_HTTP_IMPERSONATE`) y las variables del proxy si lo usas.
 3. En la configuración del servicio `api`, pon el puerto expuesto `8000` y el
    *Healthcheck Path* en `/health`.
 4. Si despliegas solo el `Dockerfile`, crea antes un Redis y un Byparr aparte y
@@ -84,6 +94,22 @@ red y los nombres que espera la API.
 El servidor puede ser ARM64: la imagen base y `nodejs` existen para `arm64` y
 `amd64`, así que no hay que cambiar nada. Si el build falla por `nodejs`, revisa
 que la imagen base siga siendo Bookworm o posterior (Node ≥ 18).
+
+## Opción C — Proceso directo
+
+Útil en una máquina donde no quieres contenedores:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+Redis y Byparr se arrancan aparte y se apuntan con `ANIREST_REDIS_URL` y
+`ANIREST_BYPARR_URL`. Necesita `node` >= 18 para el extractor de Byse. Si el
+servicio tiene que arrancar solo, envuélvelo en una unidad de systemd que lance el
+`uvicorn` del entorno virtual con las variables del `.env`.
 
 ## Cloudflare Tunnel
 
@@ -122,12 +148,38 @@ ingress:
   - service: http_status:404
 ```
 
-El túnel solo afecta al tráfico de entrada: las peticiones que hace AniREST a
-los sitios de anime salen por la IP del servidor, la misma que ve Byparr.
+El túnel solo afecta al tráfico de entrada: las peticiones que hace AniREST a los
+sitios de anime salen por la IP del servidor, la misma que ve Byparr.
 
 AniREST no tiene autenticación propia. Si el hostname va a quedar público, añade
-una política de *Cloudflare Access* o un `WAF` que limite el acceso; si no, deja
-el túnel apuntando a una URL que solo uses tú.
+una política de *Cloudflare Access* o un `WAF` que limite el acceso; si no, deja el
+túnel apuntando a una URL que solo uses tú.
+
+## Proxy de vídeo
+
+Los CDN de vídeo firman la URL y, en la práctica, la atan al cliente o a la sesión
+que hizo la extracción. La misma URL pedida desde Seanime (otro cliente, otro TLS)
+devuelve 403. El proxy hace la petición desde la `HttpSession` que extrajo el
+vídeo, así que conserva cookies, IP de salida y user-agent.
+
+Apagado por defecto. Para activarlo, en `.env`:
+
+```
+ANIREST_PROXY_BASE_URL=http://127.0.0.1:8000   # URL que ve el servidor de Seanime
+ANIREST_PROXY_SECRET=<cadena aleatoria larga>
+ANIREST_PROXY_HOSTS=tnmr.org,r66nv9ed.com      # o * para todos
+```
+
+- Si Seanime y AniREST están en la misma máquina, usa `127.0.0.1` o la IP de LAN
+  para que el vídeo no pase por el túnel de Cloudflare.
+- `ANIREST_PROXY_HOSTS` admite dominios sueltos (también subdominios) o `*`.
+  Empieza por los hosts concretos: `*` manda por tu servidor todo el vídeo.
+- Los enlaces van firmados con HMAC y caducan (`ANIREST_PROXY_LINK_TTL`), así que
+  no es un proxy abierto.
+- Si el CDN exige un `Referer` distinto del que manda el proveedor, fíjalo con
+  `ANIREST_PROXY_REFERER`.
+- `episode-server` cambia la `url` de las fuentes afectadas por la del proxy; no
+  añade campos al contrato. Con los extractores desactivados no se aplica.
 
 ## Comprobaciones tras desplegar
 
@@ -136,11 +188,11 @@ curl https://anirest.tudominio.com/health
 # {"status":"ok"}
 
 curl https://anirest.tudominio.com/extractors
-# debe listar "byse", "animelatinohd-bridge", "lulustream" y "ytdlp"
+# debe listar "byse", "animelatinohd-bridge", "lulustream", "voe" y "ytdlp"
 ```
 
-Si `/extractors` no lista `byse`, el despliegue no incluyó el extractor o no
-tiene Node. Comprueba dentro del contenedor:
+Si `/extractors` no lista `byse`, el despliegue no incluyó el extractor o no tiene
+Node. Comprueba dentro del contenedor:
 
 ```bash
 docker compose exec api node --version
@@ -156,32 +208,30 @@ curl "https://anirest.tudominio.com/stream?url=<bridge>&referer=https://www.anim
 Debe responder `{"videoSources":[{"type":"m3u8",...}]}`. Si devuelve
 `extractor_error`, el mensaje dice qué extractor falló y por qué.
 
+Si un CDN da 403 con una URL ya extraída, ejecuta el diagnóstico en el servidor:
+
+```bash
+python scripts/probe_source.py "<url>"
+```
+
+Prueba varios `Referer` y dos clientes TLS (navegador y simple) e imprime el estado
+de cada combinación. Si todas fallan, el token está atado a la sesión o ha
+caducado: la salida buena es el proxy.
+
 ## Problemas frecuentes
 
 - **`Falta 'node' ...` al resolver Byse.** La imagen no tiene Node o
   `ANIREST_NODE_BINARY` apunta mal. Solo afecta a Byse; el resto sigue
   funcionando.
 - **502 en `/episode-server` o `/stream`.** Mira el log: el resolver deja
-  `Sin resolver <url>: <error>`. Un 403 del sitio suele ser un enlace caducado o
-  un reto de Cloudflare sin Byparr.
-- **El reto de Cloudflare no se resuelve.** `ANIREST_BYPARR_URL` debe apuntar a
-  un Byparr vivo y con la misma IP de salida que la API.
-- **El vídeo da 403 en el reproductor.** El CDN exige `Referer`; si Seanime no lo
-  respeta, hace falta el proxy de vídeo (fase 7.5 del `PLAN.md`).
-- **Caché vacía tras reiniciar.** Normal si Redis no está configurado: la caché
-  en memoria vive en el proceso.
-
-## Proxy de vídeo (hosts que exigen sesión)
-
-Apagado por defecto. Para activarlo en `.env`:
-
-```
-ANIREST_PROXY_BASE_URL=http://192.168.1.136:8000   # URL que ve el servidor de Seanime
-ANIREST_PROXY_SECRET=<cadena aleatoria larga>
-ANIREST_PROXY_HOSTS=tnmr.org,streamtape.com          # o * para todos
-```
-
-`episode-server` sustituye entonces la `url` de esas fuentes por
-`/stream/proxy?...`, un enlace firmado (HMAC) con caducidad (`ANIREST_PROXY_LINK_TTL`).
-Si Seanime y AniREST corren en el mismo servidor, usa la IP de la LAN en
-`PROXY_BASE_URL` para que el vídeo no pase por el túnel de Cloudflare.
+  `Sin resolver <url>: <error>`. Un 403 del sitio suele ser un enlace caducado o un
+  reto de Cloudflare sin Byparr.
+- **El reto de Cloudflare no se resuelve.** `ANIREST_BYPARR_URL` debe apuntar a un
+  Byparr vivo y con la misma IP de salida que la API.
+- **El vídeo da 403 en el reproductor.** Falta el proxy o su host no está en
+  `ANIREST_PROXY_HOSTS`. La URL de Seanime debe ser `/stream/proxy?...`, no la del
+  CDN.
+- **`/extension/...` da 404.** La imagen Docker no copia `extension/`; sirve el
+  JSON desde el checkout o añade el `COPY` al `Dockerfile`.
+- **Caché vacía tras reiniciar.** Normal si Redis no está configurado: la caché en
+  memoria vive en el proceso.
