@@ -57,7 +57,7 @@ Para el reproductor Byse hace falta además `node` >= 18 en el `PATH` (Debian/Ub
 docker compose up -d --build
 ```
 
-Levanta la API en `:8000` con Redis y Byparr como servicios aparte (el
+Levanta la API en `:4000` con Redis y Byparr como servicios aparte (el
 contenedor de la API no lleva Redis dentro). La guía completa —Coolify,
 Cloudflare Tunnel, variables de entorno y comprobaciones— está en
 `docs/DEPLOY.md`.
@@ -81,11 +81,11 @@ IP + user-agent: Byparr debe salir por la misma IP que la API.
 ## Probar el proveedor de ejemplo
 
 ```bash
-curl localhost:8000/providers
-curl localhost:8000/mock/settings
-curl -X POST localhost:8000/mock/search -H 'content-type: application/json' \
+curl localhost:4000/providers
+curl localhost:4000/mock/settings
+curl -X POST localhost:4000/mock/search -H 'content-type: application/json' \
   -d '{"media":{"id":1,"synonyms":[],"isAdult":false},"query":"mock"}'
-curl -X POST localhost:8000/mock/episodes -H 'content-type: application/json' \
+curl -X POST localhost:4000/mock/episodes -H 'content-type: application/json' \
   -d '{"id":"1"}'
 ```
 
@@ -168,7 +168,7 @@ respete funciona; si no lo respeta, el 403 aparece al abrir el vídeo (fase 7.4/
 Ejemplo:
 
 ```bash
-curl "localhost:8000/stream?url=https://host/e/abc&referer=https://www.animelatinohd.com/"
+curl "localhost:4000/stream?url=https://host/e/abc&referer=https://www.animelatinohd.com/"
 ```
 
 Se desactivan con `ANIREST_EXTRACTORS_ENABLED=false`; el timeout por intento es
@@ -185,7 +185,7 @@ para que un CDN caído no deje el reproductor sin nada. El tope por fuente es
 timeout). Sirve para confirmar que el despliegue incluye el código nuevo:
 
 ```bash
-curl "localhost:8000/extractors"
+curl "localhost:4000/extractors"
 ```
 
 `yt-dlp` confía solo en certifi. Si el entorno define `SSL_CERT_FILE`,
@@ -197,7 +197,7 @@ almacén; si no, el fallo es `CERTIFICATE_VERIFY_FAILED`.
 
 ```bash
 python docs/seanime-extension/build_manifest.py animelatinohd \
-  --base-url http://localhost:8000 \
+  --base-url http://localhost:4000 \
   --manifest-uri http://192.168.1.136:8099/anirest-animelatinohd.json
 python -m http.server 8099 --directory docs/seanime-extension/dist
 ```

@@ -103,7 +103,7 @@ Notas de implementación:
 
 ## API HTTP de AniREST
 
-Base: `http://localhost:8000`. Todas las respuestas son JSON camelCase.
+Base: `http://localhost:4000`. Todas las respuestas son JSON camelCase.
 
 | Método | Ruta | Cuerpo | Respuesta |
 |--------|------|--------|-----------|

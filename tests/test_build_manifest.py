@@ -27,11 +27,11 @@ TEMPLATE = builder.TEMPLATE.read_text(encoding="utf-8")
 
 def test_render_payload_without_markers() -> None:
     payload = builder.render_payload(
-        TEMPLATE, "animelatinohd", "http://host:8000/", ["SUB", "LAT"], True
+        TEMPLATE, "animelatinohd", "http://host:4000/", ["SUB", "LAT"], True
     )
 
     assert "{{" not in payload
-    assert 'const ANIREST_BASE_URL = "http://host:8000"' in payload
+    assert 'const ANIREST_BASE_URL = "http://host:4000"' in payload
     assert 'const ANIREST_PROVIDER = "animelatinohd"' in payload
     assert 'episodeServers: ["SUB", "LAT"]' in payload
     assert "supportsDub: true" in payload
@@ -47,7 +47,7 @@ def test_render_payload_rejects_unknown_marker() -> None:
 
 def test_build_manifest_fields() -> None:
     manifest = builder.build_manifest(
-        "mock", "http://localhost:8000", ["server1"], False, template=TEMPLATE
+        "mock", "http://localhost:4000", ["server1"], False, template=TEMPLATE
     )
 
     assert manifest["id"] == "anirest-mock"
@@ -62,7 +62,7 @@ def test_build_manifest_fields() -> None:
 def test_build_manifest_includes_manifest_uri() -> None:
     manifest = builder.build_manifest(
         "mock",
-        "http://localhost:8000",
+        "http://localhost:4000",
         ["server1"],
         False,
         template=TEMPLATE,
@@ -74,7 +74,7 @@ def test_build_manifest_includes_manifest_uri() -> None:
 
 def test_payload_resolves_unresolved_sources() -> None:
     payload = builder.render_payload(
-        TEMPLATE, "mock", "http://host:8000/", ["SUB", "LAT"], True
+        TEMPLATE, "mock", "http://host:4000/", ["SUB", "LAT"], True
     )
 
     assert "/stream?url=" in payload
@@ -136,7 +136,7 @@ def test_main_writes_manifest(
         [
             "mock",
             "--base-url",
-            "http://192.168.1.136:8000",
+            "http://192.168.1.136:4000",
             "--servers",
             "server1,server2",
             "--dub",
@@ -147,7 +147,7 @@ def test_main_writes_manifest(
 
     assert code == 0
     manifest = json.loads(out.read_text(encoding="utf-8"))
-    assert manifest["payload"].count("http://192.168.1.136:8000") == 1
+    assert manifest["payload"].count("http://192.168.1.136:4000") == 1
     assert '"server1", "server2"' in manifest["payload"]
     assert "supportsDub: true" in manifest["payload"]
     assert str(out) in capsys.readouterr().out

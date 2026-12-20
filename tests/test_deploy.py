@@ -64,7 +64,7 @@ def test_compose_wires_redis_and_byparr() -> None:
 
 
 def test_compose_exposes_api_and_waits_for_redis() -> None:
-    assert '"8000:8000"' in COMPOSE
+    assert '"4000:4000"' in COMPOSE
     assert "service_healthy" in COMPOSE
 
 

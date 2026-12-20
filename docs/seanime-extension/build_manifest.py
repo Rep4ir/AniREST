@@ -18,7 +18,7 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE = Path(__file__).with_name("provider.ts")
 DEFAULT_OUTPUT = Path(__file__).with_name("dist")
-DEFAULT_BASE_URL = "http://localhost:8000"
+DEFAULT_BASE_URL = "http://localhost:4000"
 VERSION = "1.1.0"
 
 MARKERS = (

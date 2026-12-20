@@ -4,7 +4,7 @@
 // Plantilla de `build_manifest.py`: los huecos de configuración se rellenan al
 // generar el manifiesto. No se instala este archivo, sino el JSON que sale de él.
 
-const ANIREST_BASE_URL = "http://192.168.1.136:8000"
+const ANIREST_BASE_URL = "http://192.168.1.136:4000"
 const ANIREST_PROVIDER = "animelatinohd"
 const ANIREST_TIMEOUT = 25
 // Byse añade un proof-of-work de hasta ~6 s al resolver el embed.

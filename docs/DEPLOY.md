@@ -49,12 +49,12 @@ Para probar el stack completo en local o en un VPS:
 ```bash
 docker compose up -d --build
 docker compose ps
-curl localhost:8000/health
+curl localhost:4000/health
 ```
 
 Qué levanta:
 
-- `api`: la imagen de este repositorio, publicada en el puerto 8000.
+- `api`: la imagen de este repositorio, publicada en el puerto 4000.
 - `redis`: `redis:7-alpine` sin persistencia (es caché, se puede perder).
 - `byparr`: `ghcr.io/thephaseless/byparr:latest`, en el puerto 8191.
 
@@ -84,7 +84,7 @@ red y los nombres que espera la API.
 2. En *Environment Variables* no hace falta nada: el compose ya define
    `ANIREST_REDIS_URL` y `ANIREST_BYPARR_URL`. Añade solo lo que quieras cambiar
    (por ejemplo `ANIREST_HTTP_IMPERSONATE`) y las variables del proxy si lo usas.
-3. En la configuración del servicio `api`, pon el puerto expuesto `8000` y el
+3. En la configuración del servicio `api`, pon el puerto expuesto `4000` y el
    *Healthcheck Path* en `/health`.
 4. Si despliegas solo el `Dockerfile`, crea antes un Redis y un Byparr aparte y
    pasa sus URLs como variables; el contenedor de la API no lleva Redis dentro.
@@ -103,7 +103,7 @@ que la imagen base siga siendo Bookworm o posterior (Node ≥ 18).
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-uvicorn app.main:app --host 0.0.0.0 --port 8000
+uvicorn app.main:app --host 0.0.0.0 --port 4000
 ```
 
 Redis y Byparr se arrancan aparte y se apuntan con `ANIREST_REDIS_URL` y
@@ -132,10 +132,10 @@ docker run -d --name cloudflared --restart unless-stopped --network host \
 
 4. En *Public Hostnames* añade `anirest.tudominio.com`. El servicio depende de
    dónde corra `cloudflared`:
-   - En el host (binario o servicio del sistema): `http://localhost:8000`.
-   - En un contenedor con `--network host` (Linux): `http://localhost:8000`.
-   - En un contenedor sin red host (Docker Desktop): `http://host.docker.internal:8000`.
-   - Dentro de la red del compose: `http://api:8000`.
+   - En el host (binario o servicio del sistema): `http://localhost:4000`.
+   - En un contenedor con `--network host` (Linux): `http://localhost:4000`.
+   - En un contenedor sin red host (Docker Desktop): `http://host.docker.internal:4000`.
+   - Dentro de la red del compose: `http://api:4000`.
 
 ### Con `config.yml`
 
@@ -144,7 +144,7 @@ tunnel: <UUID>
 credentials-file: /etc/cloudflared/<UUID>.json
 ingress:
   - hostname: anirest.tudominio.com
-    service: http://localhost:8000
+    service: http://localhost:4000
   - service: http_status:404
 ```
 
@@ -165,7 +165,7 @@ vídeo, así que conserva cookies, IP de salida y user-agent.
 Apagado por defecto. Para activarlo, en `.env`:
 
 ```
-ANIREST_PROXY_BASE_URL=http://127.0.0.1:8000   # URL que ve el servidor de Seanime
+ANIREST_PROXY_BASE_URL=http://127.0.0.1:4000   # URL que ve el servidor de Seanime
 ANIREST_PROXY_SECRET=<cadena aleatoria larga>
 ANIREST_PROXY_HOSTS=tnmr.org,r66nv9ed.com      # o * para todos
 ```

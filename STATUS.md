@@ -71,9 +71,9 @@ Estas pruebas se hicieron contra una instancia real, no están automatizadas:
 ## Cómo comprobarlo
 
 ```bash
-curl localhost:8000/health
-curl localhost:8000/providers
-curl localhost:8000/extractors        # debe listar los cinco extractores
+curl localhost:4000/health
+curl localhost:4000/providers
+curl localhost:4000/extractors        # debe listar los cinco extractores
 pytest -q                             # suite offline
 ruff check .
 ```

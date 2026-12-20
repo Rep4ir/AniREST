@@ -117,8 +117,8 @@ mismas cabeceras que la respuesta (`Referer` incluido).
 ## Depurar un embed
 
 ```bash
-curl "localhost:8000/extractors"
-curl "localhost:8000/stream?url=<embed>&referer=<referer>"
+curl "localhost:4000/extractors"
+curl "localhost:4000/stream?url=<embed>&referer=<referer>"
 ```
 
 `/extractors` muestra nombre, hosts y timeout de los extractores cargados.

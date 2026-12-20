@@ -21,7 +21,7 @@ Con la API arrancada, para que el generador copie `getSettings()` del proveedor:
 
 ```bash
 python docs/seanime-extension/build_manifest.py animelatinohd \
-  --base-url http://192.168.1.136:8000
+  --base-url http://192.168.1.136:4000
 ```
 
 Escribe `docs/seanime-extension/dist/anirest-animelatinohd.json`. Si la API no
@@ -29,7 +29,7 @@ está levantada, los ajustes se pueden pasar a mano:
 
 ```bash
 python docs/seanime-extension/build_manifest.py animelatinohd \
-  --base-url http://192.168.1.136:8000 --servers SUB,LAT,CAST --dub
+  --base-url http://192.168.1.136:4000 --servers SUB,LAT,CAST --dub
 ```
 
 Opciones: `--manifest-uri` (URL pública del JSON, necesaria para instalar),
@@ -54,7 +54,7 @@ Get "": unsupported protocol scheme ""
 
    ```bash
    python docs/seanime-extension/build_manifest.py animelatinohd \
-     --base-url http://192.168.1.136:8000 \
+     --base-url http://192.168.1.136:4000 \
      --manifest-uri http://192.168.1.136:8099/anirest-animelatinohd.json
    ```
 
@@ -78,10 +78,10 @@ La URL de la API queda incrustada en el `payload`: si cambia, regenera el manifi
 ## Instalación sin `http.server` (v1.1.0)
 
 El repositorio incluye `extension/anirest-animelatinohd.json` ya generado
-(`SUB, LAT, CAST`, base `http://192.168.1.136:8000`) y, al ejecutar AniREST desde
+(`SUB, LAT, CAST`, base `http://192.168.1.136:4000`) y, al ejecutar AniREST desde
 el checkout, se sirve en `/extension/anirest-animelatinohd.json`. En Seanime:
 *Extensions* → *Add extensions* →
-`http://192.168.1.136:8000/extension/anirest-animelatinohd.json` → *Find* → *Install*.
+`http://192.168.1.136:4000/extension/anirest-animelatinohd.json` → *Find* → *Install*.
 
 La imagen Docker no copia `extension/`, así que dentro de un contenedor esa ruta no
 existe; en ese caso sirve el JSON aparte o regenera con otra `--base-url`. Si
