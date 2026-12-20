@@ -1,12 +1,11 @@
 name: anirest
-
 services:
   api:
     build: .
     image: anirest-api:local
     restart: unless-stopped
-    #ports:
-    #  - "8000:8000"
+    # ports:
+    #   - "8000:8000"
     environment:
       ANIREST_REDIS_URL: redis://redis:6379/0
       ANIREST_BYPARR_URL: http://byparr:8191
@@ -16,11 +15,7 @@ services:
       byparr:
         condition: service_started
     healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -39,5 +34,5 @@ services:
   byparr:
     image: ghcr.io/thephaseless/byparr:latest
     restart: unless-stopped
-    ports:
-      - "8191:8191"
+    # ports:
+    #   - "8191:8191"
