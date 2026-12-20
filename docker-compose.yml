@@ -5,8 +5,8 @@ services:
     build: .
     image: anirest-api:local
     restart: unless-stopped
-    ports:
-      - "8000:8000"
+    #ports:
+    #  - "8000:8000"
     environment:
       ANIREST_REDIS_URL: redis://redis:6379/0
       ANIREST_BYPARR_URL: http://byparr:8191
