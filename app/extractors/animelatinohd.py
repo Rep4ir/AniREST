@@ -9,10 +9,6 @@ sin vídeo en el HTML que resuelve su propio extractor.
 El bridge está detrás de Cloudflare y, desde el rediseño en Next.js App Router,
 el iframe puede renderizarse en cliente. Por eso se pide primero a Byparr
 (FlareSolverr-compatible) para obtener el HTML renderizado o cookies válidas.
-
-Capturas reales del 2026-12-11 en `tests/fixtures/animelatinohd/bridge.html`,
-`bridge-byse.html`, `tests/fixtures/lulustream/player.html` y
-`tests/fixtures/byse/page.html`.
 """
 
 from __future__ import annotations
@@ -48,8 +44,14 @@ ESCAPED_IFRAME_RE = re.compile(
     r"""<iframe[^>]*?src\s*=\s*\\?["'](https?://[^"'\\]+)""",
     re.I | re.S,
 )
+# Cualquier URL con patrón /e/<id> (VOE y espejos como brittanytotalunder.com)
+VOE_EMBED_RE = re.compile(
+    r"""https?://[^"'\\\s<>]+/e/[A-Za-z0-9_-]+""",
+    re.I,
+)
+# Dominios de reproductores conocidos que pueden aparecer en scripts
 PLAYER_URL_RE = re.compile(
-    r"""https?://[^"'\\\s<>]+(?:byseraguci\.com|lplaygo\.com|luplaylu\.com|lulustream\.com|voe\.sx)[^"'\\\s<>]*""",
+    r"""https?://[^"'\\\s<>]+(?:byseraguci\.com|lplaygo\.com|luplaylu\.com|lulustream\.com|brittanytotalunder\.com)[^"'\\\s<>]*""",
     re.I,
 )
 PACKED_RE = re.compile(
@@ -66,6 +68,15 @@ DEMO_MARKERS = (
     "sample-videos.com",
     "/demo/",
     "w3schools.com",
+)
+
+# Marcadores de challenge de Cloudflare que no deben tratarse como HTML útil
+CF_CHALLENGE_MARKERS = (
+    "cf-challenge",
+    "Just a moment",
+    "challenge-platform",
+    "orchestrate/chl_page",
+    "__CF$cv$params",
 )
 
 logger = logging.getLogger(__name__)
@@ -129,6 +140,7 @@ async def _byparr_get(
     """Pide una URL a Byparr y devuelve `(html, cookies, user_agent)`."""
     base = _get_byparr_url()
     if not base:
+        logger.warning("Byparr no está configurado (ANIREST_BYPARR_URL)")
         return None, None, None
 
     payload = {
@@ -147,7 +159,7 @@ async def _byparr_get(
 
     if data is None or data.get("status") != "ok":
         if data:
-            logger.debug(
+            logger.warning(
                 "Byparr status=%s message=%s",
                 data.get("status"),
                 data.get("message"),
@@ -155,11 +167,11 @@ async def _byparr_get(
         return None, None, None
 
     solution = data.get("solution") or {}
-    return (
-        solution.get("response"),
-        solution.get("cookies"),
-        solution.get("userAgent"),
-    )
+    html = solution.get("response")
+    if html and any(marker in html for marker in CF_CHALLENGE_MARKERS):
+        logger.warning("Byparr devolvió una página de challenge de Cloudflare")
+        html = None
+    return html, solution.get("cookies"), solution.get("userAgent")
 
 
 def _cookie_header(cookies: list[dict] | None) -> str:
@@ -209,7 +221,11 @@ def is_demo(url: str) -> bool:
 
 
 def extract_iframes(html: str, base_url: str) -> list[str]:
-    """Extrae URLs de iframe del HTML o de payloads JSON/Next.js."""
+    """Extrae URLs de iframe del HTML o de payloads JSON/Next.js.
+
+    Además de etiquetas `<iframe>`, busca URLs con patrón `/e/<id>` (VOE) y
+    dominios de reproductores conocidos que pueden aparecer dentro de scripts.
+    """
     html = html.replace("\\/", "/").replace("\\u0026", "&")
     found: list[str] = []
 
@@ -236,6 +252,10 @@ def extract_iframes(html: str, base_url: str) -> list[str]:
 
     if not found:
         for match in PLAYER_URL_RE.finditer(html):
+            add(match.group(0))
+
+    if not found:
+        for match in VOE_EMBED_RE.finditer(html):
             add(match.group(0))
 
     return found
@@ -364,7 +384,9 @@ class AnimelatinoBridgeExtractor(BaseExtractor):
         byparr_html, cookies, user_agent = await _byparr_get(url, ref, self.timeout, http)
         if byparr_html:
             html = byparr_html
-            logger.debug("Bridge obtenido vía Byparr (%d bytes)", len(html))
+            logger.info("Bridge obtenido vía Byparr (%d bytes)", len(html))
+        else:
+            logger.warning("Byparr no devolvió HTML para el bridge")
 
         # 2. Fallback directo si Byparr no está configurado o falló.
         if html is None:
@@ -374,8 +396,10 @@ class AnimelatinoBridgeExtractor(BaseExtractor):
                     f"El bridge respondió {response.status} (¿enlace caducado?)"
                 )
             html = response.text
+            logger.info("Bridge obtenido vía HTTP directo (%d bytes)", len(html))
 
         iframes = extract_iframes(html, url)
+        logger.info("Iframes encontrados en el bridge: %s", iframes)
 
         # 3. Si Byparr devolvió HTML sin iframe pero dio cookies, reintenta SSR con cookies+UA.
         if not iframes and cookies is not None and byparr_html is not None:
@@ -397,7 +421,7 @@ class AnimelatinoBridgeExtractor(BaseExtractor):
                 logger.debug("Reintento con cookies de Byparr falló: %s", exc)
 
         if not iframes:
-            snippet = (html or "")[:300].replace("\n", " ")
+            snippet = (html or "")[:500].replace("\n", " ")
             logger.error("Bridge sin iframe. HTML snippet: %s", snippet)
             raise ExtractorError("El bridge no trae ningún iframe")
 
