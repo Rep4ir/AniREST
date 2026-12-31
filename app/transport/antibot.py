@@ -1,10 +1,50 @@
 """Detección de retos anti-bot en una respuesta HTTP."""
 
+import logging
+
 from __future__ import annotations
 
 from collections.abc import Mapping
 
+logger = logging.getLogger(__name__)
+
 CHALLENGE_STATUSES = frozenset({403, 429, 503})
+
+# Marcadores que delatan una página de reto en lugar de contenido real.
+# Se comparan en minúsculas.
+CHALLENGE_MARKERS = (
+    # Cloudflare clásico (IUAM / JS challenge)
+    "challenge-platform",
+    "cf-chl-",
+    "_cf_chl_opt",
+    "cf_chl_opt",
+    "cf_chl_prog",
+    "cf-browser-verification",
+    "cf-error-details",
+    "cf-challenge",
+    # Cloudflare JS Detections (jsd) — visto en website.animelatinohd.com
+    "__cf$cv$params",
+    "/cdn-cgi/challenge-platform/",
+    "jsd/main.js",
+    # Cloudflare Managed Challenge / Turnstile
+    "cf-turnstile",
+    "challenges.cloudflare.com",
+    "turnstile",
+    # Frases típicas de reto
+    "just a moment",
+    "checking your browser",
+    "verifying you are human",
+    "verificando tu navegador",
+    "please wait while we verify",
+    "attention required!",
+    "access denied",
+    # Challenge genérico
+    "orchestrate/chl_page",
+    "captcha-delivery.com",
+    "datadome",
+    "perimeterx",
+    "px-captcha",
+)
 
 _HEADER_MARKERS = frozenset({"challenge", "managed_challenge", "js_challenge"})
 
@@ -29,15 +69,13 @@ def _header(headers: Mapping[str, str], name: str) -> str:
     return ""
 
 
-def is_challenge(status: int, headers: Mapping[str, str], body: bytes) -> bool:
-    """Indica si la respuesta es una página de reto (Cloudflare y similares).
-
-    El encabezado `cf-mitigated` es concluyente; si no está, se exige un código
-    de bloqueo habitual y una firma reconocible en el cuerpo.
-    """
-    if _header(headers, "cf-mitigated") in _HEADER_MARKERS:
-        return True
-    if status not in CHALLENGE_STATUSES:
+def is_challenge(html: str | None) -> bool:
+    """Devuelve True si el HTML parece una página de reto anti-bot."""
+    if not html:
         return False
-    head = body[:_SCAN_LIMIT].lower()
-    return any(marker in head for marker in _BODY_MARKERS)
+    lowered = html.lower()
+    for marker in CHALLENGE_MARKERS:
+        if marker in lowered:
+            logger.debug("is_challenge: marcador detectado %r", marker)
+            return True
+    return False
