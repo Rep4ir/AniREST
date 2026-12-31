@@ -13,6 +13,7 @@ el iframe puede renderizarse en cliente. Por eso se pide primero a Byparr
 
 from __future__ import annotations
 
+import importlib
 import logging
 import os
 import re
@@ -44,12 +45,10 @@ ESCAPED_IFRAME_RE = re.compile(
     r"""<iframe[^>]*?src\s*=\s*\\?["'](https?://[^"'\\]+)""",
     re.I | re.S,
 )
-# Cualquier URL con patrón /e/<id> (VOE y espejos como brittanytotalunder.com)
 VOE_EMBED_RE = re.compile(
     r"""https?://[^"'\\\s<>]+/e/[A-Za-z0-9_-]+""",
     re.I,
 )
-# Dominios de reproductores conocidos que pueden aparecer en scripts
 PLAYER_URL_RE = re.compile(
     r"""https?://[^"'\\\s<>]+(?:byseraguci\.com|lplaygo\.com|luplaylu\.com|lulustream\.com|brittanytotalunder\.com)[^"'\\\s<>]*""",
     re.I,
@@ -70,7 +69,6 @@ DEMO_MARKERS = (
     "w3schools.com",
 )
 
-# Marcadores de challenge de Cloudflare que no deben tratarse como HTML útil
 CF_CHALLENGE_MARKERS = (
     "cf-challenge",
     "Just a moment",
@@ -84,58 +82,85 @@ logger = logging.getLogger(__name__)
 
 def _get_byparr_url() -> str | None:
     """URL de Byparr/FlareSolverr desde entorno o settings."""
-    keys = (
-        "ANIREST_BYPARR_URL",
-        "BYPARR_URL",
-        "FLARESOLVERR_URL",
-        "ANIREST_FLARESOLVERR_URL",
-    )
-    for key in keys:
+    for key in ("ANIREST_BYPARR_URL", "BYPARR_URL", "FLARESOLVERR_URL"):
         val = os.getenv(key)
         if val:
             return val.rstrip("/")
-    try:
-        from app.config import settings  # type: ignore
 
-        for attr in ("byparr_url", "BYPARR_URL", "flaresolverr_url"):
+    for mod_name in ("app.config", "app.settings", "app.core.config"):
+        try:
+            mod = importlib.import_module(mod_name)
+        except Exception:
+            continue
+        settings = getattr(mod, "settings", None)
+        if settings is None:
+            continue
+        try:
+            data = settings.model_dump()  # pydantic v2
+        except Exception:
+            data = vars(settings)
+        for key in (
+            "byparr_url",
+            "ANIREST_BYPARR_URL",
+            "BYPARR_URL",
+            "flaresolverr_url",
+        ):
+            val = data.get(key)
+            if val:
+                return str(val).rstrip("/")
+        for attr in ("byparr_url", "ANIREST_BYPARR_URL", "BYPARR_URL"):
             val = getattr(settings, attr, None)
             if val:
                 return str(val).rstrip("/")
-    except Exception:
-        pass
     return None
 
 
-async def _call_byparr(
-    base: str,
-    payload: dict,
-    timeout: float,
-    http: "HttpSession | None" = None,
-) -> dict | None:
+def _get_byparr_timeout(default: float = 60.0) -> float:
+    for key in ("ANIREST_BYPARR_TIMEOUT", "BYPARR_TIMEOUT"):
+        val = os.getenv(key)
+        if val:
+            try:
+                return float(val)
+            except ValueError:
+                pass
+    try:
+        mod = importlib.import_module("app.config")
+        settings = getattr(mod, "settings", None)
+        if settings is not None:
+            for attr in ("byparr_timeout", "ANIREST_BYPARR_TIMEOUT"):
+                val = getattr(settings, attr, None)
+                if val:
+                    return float(val)
+    except Exception:
+        pass
+    return default
+
+
+def _is_cf_challenge(html: str | None) -> bool:
+    if not html:
+        return False
+    return any(marker in html for marker in CF_CHALLENGE_MARKERS)
+
+
+async def _call_byparr(base: str, payload: dict, timeout: float) -> dict | None:
     """POST a Byparr `/v1`; devuelve el JSON o `None`."""
     try:
-        if httpx is not None:
-            async with httpx.AsyncClient(timeout=timeout + 5) as client:
-                resp = await client.post(f"{base}/v1", json=payload)
-                resp.raise_for_status()
-                return resp.json()
-        if http is not None and hasattr(http, "post"):
-            resp = await http.post(f"{base}/v1", json=payload)
-            if not resp.ok:
-                logger.debug("Byparr HTTP %s", resp.status)
-                return None
+        if httpx is None:
+            logger.warning("httpx no está instalado; no se puede llamar a Byparr")
+            return None
+        async with httpx.AsyncClient(timeout=timeout + 10) as client:
+            resp = await client.post(f"{base}/v1", json=payload)
+            resp.raise_for_status()
             return resp.json()
     except Exception as exc:
         logger.debug("Byparr falló: %s", exc)
         return None
-    return None
 
 
 async def _byparr_get(
     url: str,
     referer: str,
     timeout: float,
-    http: "HttpSession | None" = None,
 ) -> tuple[str | None, list[dict] | None, str | None]:
     """Pide una URL a Byparr y devuelve `(html, cookies, user_agent)`."""
     base = _get_byparr_url()
@@ -143,19 +168,19 @@ async def _byparr_get(
         logger.warning("Byparr no está configurado (ANIREST_BYPARR_URL)")
         return None, None, None
 
+    max_timeout_ms = max(int(_get_byparr_timeout() * 1000), 15000)
     payload = {
         "cmd": "request.get",
         "url": url,
-        "maxTimeout": max(int(timeout * 1000), 15000),
+        "maxTimeout": max_timeout_ms,
         "headers": {"Referer": referer},
         "returnOnlyCookies": False,
     }
-    data = await _call_byparr(base, payload, timeout, http)
+    data = await _call_byparr(base, payload, _get_byparr_timeout())
 
-    # Si Byparr rechaza `headers`, reintenta sin ellos para al menos obtener cookies.
     if data is None or data.get("status") != "ok":
         payload.pop("headers", None)
-        data = await _call_byparr(base, payload, timeout, http)
+        data = await _call_byparr(base, payload, _get_byparr_timeout())
 
     if data is None or data.get("status") != "ok":
         if data:
@@ -168,9 +193,11 @@ async def _byparr_get(
 
     solution = data.get("solution") or {}
     html = solution.get("response")
-    if html and any(marker in html for marker in CF_CHALLENGE_MARKERS):
+    if _is_cf_challenge(html):
         logger.warning("Byparr devolvió una página de challenge de Cloudflare")
         html = None
+    if html:
+        logger.info("Byparr devolvió HTML (%d bytes)", len(html))
     return html, solution.get("cookies"), solution.get("userAgent")
 
 
@@ -187,7 +214,6 @@ def _cookie_header(cookies: list[dict] | None) -> str:
 
 
 def _decode(value: str, base: int) -> int | None:
-    """Número en base `base` (hasta 62) o `None` si no es válido."""
     number = 0
     for char in value:
         digit = ALPHABET.find(char)
@@ -198,7 +224,6 @@ def _decode(value: str, base: int) -> int | None:
 
 
 def unpack(script: str) -> str:
-    """Desempaqueta el *packer* de Dean Edwards; sin *packer* devuelve el texto."""
     match = PACKED_RE.search(script)
     if match is None:
         return script
@@ -215,17 +240,12 @@ def unpack(script: str) -> str:
 
 
 def is_demo(url: str) -> bool:
-    """`True` si la URL es un vídeo de muestra (placeholder del reproductor)."""
     lowered = url.lower()
     return any(marker in lowered for marker in DEMO_MARKERS)
 
 
 def extract_iframes(html: str, base_url: str) -> list[str]:
-    """Extrae URLs de iframe del HTML o de payloads JSON/Next.js.
-
-    Además de etiquetas `<iframe>`, busca URLs con patrón `/e/<id>` (VOE) y
-    dominios de reproductores conocidos que pueden aparecer dentro de scripts.
-    """
+    """Extrae URLs de iframe del HTML o de payloads JSON/Next.js."""
     html = html.replace("\\/", "/").replace("\\u0026", "&")
     found: list[str] = []
 
@@ -262,11 +282,6 @@ def extract_iframes(html: str, base_url: str) -> list[str]:
 
 
 def media_url(html: str) -> str | None:
-    """URL de vídeo del `file:` del reproductor, o la primera que aparezca.
-
-    Ignora los vídeos de muestra que los reproductores llevan en el HTML antes de
-    cargar el real; si solo hay de esos devuelve `None`.
-    """
     plain = unpack(html).replace("\\/", "/")
     files = [url for url in FILE_RE.findall(plain) if not is_demo(url)]
     for url in files:
@@ -285,7 +300,6 @@ def _source_type(url: str) -> VideoSourceType:
 
 
 def _sources(url: str, label: str | None = None) -> list[VideoSource]:
-    """Una sola fuente, con el tipo que delata la extensión."""
     return [
         VideoSource(
             url=url,
@@ -299,7 +313,6 @@ def _sources(url: str, label: str | None = None) -> list[VideoSource]:
 async def _delegate(
     iframe: str, referer: str, source: BaseExtractor
 ) -> list[VideoSource]:
-    """Prueba los extractores concretos que reconocen el iframe."""
     for extractor_cls in EXTRACTORS:
         if isinstance(source, extractor_cls) or not extractor_cls.name:
             continue
@@ -329,25 +342,20 @@ def _require_http(extractor: BaseExtractor) -> HttpSession:
 
 
 class LuluStreamExtractor(BaseExtractor):
-    """Reproductor LuluStream: saca el `.m3u8` del script empaquetado."""
-
     name = "lulustream"
     hosts = ("lplaygo.com", "luplaylu.com", "lulustream.com")
 
     async def extract(self, url: str, referer: str | None = None) -> list[VideoSource]:
-        """Pide la página del reproductor y devuelve su fuente."""
         http = _require_http(self)
         headers = {"Referer": referer} if referer else None
         response = await http.get(url, headers=headers)
 
         html: str | None = None
-        if response.ok:
+        if response.ok and not _is_cf_challenge(response.text):
             html = response.text
         else:
             logger.debug("LuluStream respondió %s, probando Byparr", response.status)
-            html, _, _ = await _byparr_get(
-                url, referer or BRIDGE_REFERER, self.timeout, http
-            )
+            html, _, _ = await _byparr_get(url, referer or BRIDGE_REFERER, self.timeout)
 
         if not html:
             raise ExtractorError(f"El reproductor respondió {response.status}")
@@ -355,7 +363,7 @@ class LuluStreamExtractor(BaseExtractor):
         found = media_url(html)
         if not found:
             byparr_html, _, _ = await _byparr_get(
-                url, referer or BRIDGE_REFERER, self.timeout, http
+                url, referer or BRIDGE_REFERER, self.timeout
             )
             if byparr_html:
                 found = media_url(byparr_html)
@@ -366,13 +374,10 @@ class LuluStreamExtractor(BaseExtractor):
 
 
 class AnimelatinoBridgeExtractor(BaseExtractor):
-    """Bridge de animelatinohd: sigue el `iframe` y resuelve el reproductor."""
-
     name = "animelatinohd-bridge"
     hosts = ("website.animelatinohd.com",)
 
     async def extract(self, url: str, referer: str | None = None) -> list[VideoSource]:
-        """Abre el bridge (vía Byparr si hace falta), entra en el `iframe` y busca el vídeo."""
         http = _require_http(self)
         ref = referer or BRIDGE_REFERER
 
@@ -380,20 +385,22 @@ class AnimelatinoBridgeExtractor(BaseExtractor):
         cookies: list[dict] | None = None
         user_agent: str | None = None
 
-        # 1. Byparr primero: resuelve Cloudflare y ejecuta JS (Next.js).
-        byparr_html, cookies, user_agent = await _byparr_get(url, ref, self.timeout, http)
+        byparr_html, cookies, user_agent = await _byparr_get(url, ref, self.timeout)
         if byparr_html:
             html = byparr_html
-            logger.info("Bridge obtenido vía Byparr (%d bytes)", len(html))
-        else:
-            logger.warning("Byparr no devolvió HTML para el bridge")
 
-        # 2. Fallback directo si Byparr no está configurado o falló.
         if html is None:
             response = await http.get(url, headers={"Referer": ref})
             if not response.ok:
                 raise ExtractorError(
                     f"El bridge respondió {response.status} (¿enlace caducado?)"
+                )
+            if _is_cf_challenge(response.text):
+                logger.warning(
+                    "El bridge devolvió un challenge de Cloudflare sin Byparr disponible"
+                )
+                raise ExtractorError(
+                    "El bridge exige challenge de Cloudflare y Byparr no está configurado"
                 )
             html = response.text
             logger.info("Bridge obtenido vía HTTP directo (%d bytes)", len(html))
@@ -401,7 +408,6 @@ class AnimelatinoBridgeExtractor(BaseExtractor):
         iframes = extract_iframes(html, url)
         logger.info("Iframes encontrados en el bridge: %s", iframes)
 
-        # 3. Si Byparr devolvió HTML sin iframe pero dio cookies, reintenta SSR con cookies+UA.
         if not iframes and cookies is not None and byparr_html is not None:
             cookie_header = _cookie_header(cookies)
             headers = {"Referer": ref}
@@ -434,13 +440,11 @@ class AnimelatinoBridgeExtractor(BaseExtractor):
 
             player_html: str | None = None
             player = await http.get(iframe, headers={"Referer": url})
-            if player.ok:
+            if player.ok and not _is_cf_challenge(player.text):
                 player_html = player.text
             else:
-                logger.debug("iframe %s respondió %s", iframe, player.status)
-                player_html, _, _ = await _byparr_get(
-                    iframe, url, self.timeout, http
-                )
+                logger.debug("iframe %s respondió %s, probando Byparr", iframe, player.status)
+                player_html, _, _ = await _byparr_get(iframe, url, self.timeout)
 
             if not player_html:
                 continue
@@ -450,10 +454,27 @@ class AnimelatinoBridgeExtractor(BaseExtractor):
                 logger.info("media_url resolvió %s", iframe)
                 return _sources(found)
 
-            from app.extractors.voe import find_sources, looks_like_voe
+            try:
+                from app.extractors.voe import VoeExtractor, find_sources, looks_like_voe
+            except ImportError:
+                VoeExtractor = None  # type: ignore
+                find_sources = None  # type: ignore
+                looks_like_voe = None  # type: ignore
 
-            if looks_like_voe(player_html):
-                sources = find_sources(player_html)
+            if VoeExtractor is not None and (
+                "/e/" in iframe or "brittanytotalunder.com" in iframe or looks_like_voe(player_html)
+            ):
+                try:
+                    voe = VoeExtractor(timeout=self.timeout, http=self.http)
+                    voe_sources = await voe.extract(iframe, referer=url)
+                    if voe_sources:
+                        logger.info("voe resolvió %s", iframe)
+                        return voe_sources
+                except ExtractorError as exc:
+                    logger.debug("voe no resolvió %s: %s", iframe, exc)
+
+            if looks_like_voe and looks_like_voe(player_html):
+                sources = find_sources(player_html)  # type: ignore
                 if sources:
                     logger.info("voe (por contenido) resolvió %s", iframe)
                     return sources
