@@ -1,8 +1,8 @@
 """Detección de retos anti-bot en una respuesta HTTP."""
 
-import logging
-
 from __future__ import annotations
+
+import logging
 
 from collections.abc import Mapping
 
