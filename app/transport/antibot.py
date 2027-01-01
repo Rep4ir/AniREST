@@ -8,7 +8,7 @@ from collections.abc import Mapping
 logger = logging.getLogger(__name__)
 
 # Solo marcadores que aparecen en una página de reto real.
-# NO incluir __CF$cv$params, jsd/main.js ni /cdn-cgi/challenge-platform/:
+# No incluir __CF$cv$params, jsd/main.js ni /cdn-cgi/challenge-platform/:
 # están también en páginas normales de Cloudflare.
 STRONG_MARKERS = (
     "cf-chl-",

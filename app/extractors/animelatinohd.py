@@ -7,12 +7,13 @@ pide a Byparr el DOM renderizado cuando el HTML estático no trae iframe.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from typing import TYPE_CHECKING
 from urllib.parse import urljoin, urlparse
 
-from app.errors import ExtractorError
+from app.errors import ExtractorError, ProviderError
 from app.extractors.base import EXTRACTORS, WILDCARD, BaseExtractor
 from app.schemas import VideoSource, VideoSourceType
 
@@ -103,6 +104,8 @@ def extract_iframes(html: str, base_url: str) -> list[str]:
             return
         if "cloudflare.com" in src or "challenge-platform" in src:
             return
+        if "/api/" in src or "embed/details" in src:
+            return
         if src.startswith("//"):
             src = "https:" + src
         full = urljoin(base_url, src)
@@ -169,7 +172,7 @@ async def _delegate(
             continue
         try:
             sources = await candidate.extract(iframe, referer=referer)
-        except ExtractorError as error:
+        except (ExtractorError, ProviderError) as error:
             logger.debug("%s no resolvió %s: %s", extractor_cls.name, iframe, error)
             continue
         if sources:
@@ -194,7 +197,10 @@ class LuluStreamExtractor(BaseExtractor):
     async def extract(self, url: str, referer: str | None = None) -> list[VideoSource]:
         http = _require_http(self)
         headers = {"Referer": referer} if referer else None
-        response = await http.get(url, headers=headers)
+        try:
+            response = await http.get(url, headers=headers)
+        except ProviderError as exc:
+            raise ExtractorError(f"Fallo de red en el reproductor: {exc}") from exc
         if not response.ok:
             raise ExtractorError(f"El reproductor respondió {response.status}")
         found = media_url(response.text)
@@ -219,26 +225,39 @@ class AnimelatinoBridgeExtractor(BaseExtractor):
                 logger.info("Bridge HTTP directo (%d bytes)", len(html))
             else:
                 logger.debug("Bridge respondió %s", response.status)
-        except Exception as exc:
-            logger.debug("Bridge GET falló: %s", exc)
+        except ProviderError as exc:
+            logger.warning("Bridge GET falló: %s", exc)
 
         iframes = extract_iframes(html or "", url)
+        logger.info("Iframes encontrados en el bridge: %s", iframes)
 
         if not iframes:
             fetch_rendered = getattr(http, "fetch_rendered", None)
-            rendered = None
+            logger.info("fetch_rendered disponible: %s", callable(fetch_rendered))
             if callable(fetch_rendered):
-                try:
-                    rendered = await fetch_rendered(url)
-                except Exception as exc:
-                    logger.warning("Byparr no pudo renderizar el bridge: %s", exc)
-            else:
-                logger.warning("HttpSession no tiene fetch_rendered()")
+                for attempt in range(3):
+                    try:
+                        rendered = await fetch_rendered(url)
+                    except Exception as exc:
+                        logger.warning("Byparr intento %d falló: %s", attempt + 1, exc)
+                        rendered = None
 
-            if rendered:
-                html = rendered
-                iframes = extract_iframes(html, url)
-                logger.info("Iframes tras render Byparr: %s", iframes)
+                    if rendered:
+                        logger.info(
+                            "Byparr intento %d: %d bytes, iframe=%s",
+                            attempt + 1,
+                            len(rendered),
+                            "<iframe" in rendered.lower(),
+                        )
+                        iframes = extract_iframes(rendered, url)
+                        if iframes:
+                            html = rendered
+                            logger.info("Iframes tras Byparr: %s", iframes)
+                            break
+                    else:
+                        logger.warning("Byparr intento %d devolvió vacío", attempt + 1)
+
+                    await asyncio.sleep(1.5)
 
         if not iframes:
             snippet = (html or "")[:500].replace("\n", " ")
@@ -248,16 +267,39 @@ class AnimelatinoBridgeExtractor(BaseExtractor):
         played: list[str] = []
         for iframe in iframes[:MAX_IFRAMES]:
             played.append(urlparse(iframe).hostname or iframe)
-            sources = await _delegate(iframe, url, self)
+
+            try:
+                sources = await _delegate(iframe, url, self)
+            except ProviderError as exc:
+                logger.warning("Fallo de red delegando %s: %s", iframe, exc)
+                sources = []
             if sources:
                 return sources
 
-            player = await http.get(iframe, headers={"Referer": url})
-            if not player.ok:
-                logger.debug("iframe %s respondió %s", iframe, player.status)
+            player_html: str | None = None
+            try:
+                player = await http.get(iframe, headers={"Referer": url})
+                if player.ok:
+                    player_html = player.text
+                else:
+                    logger.debug("iframe %s respondió %s", iframe, player.status)
+            except ProviderError as exc:
+                logger.warning("Fallo de red en iframe %s: %s", iframe, exc)
+
+            if not player_html:
+                fetch_rendered = getattr(http, "fetch_rendered", None)
+                if callable(fetch_rendered):
+                    try:
+                        player_html = await fetch_rendered(iframe)
+                        if player_html:
+                            logger.info("iframe %s obtenido vía Byparr", iframe)
+                    except Exception as exc:
+                        logger.warning("Byparr no pudo renderizar iframe %s: %s", iframe, exc)
+
+            if not player_html:
                 continue
 
-            found = media_url(player.text)
+            found = media_url(player_html)
             if found:
                 logger.info("media_url resolvió %s", iframe)
                 return _sources(found)
@@ -276,7 +318,7 @@ class AnimelatinoBridgeExtractor(BaseExtractor):
             if VoeExtractor is not None and (
                 "/e/" in iframe
                 or "brittanytotalunder.com" in iframe
-                or (looks_like_voe and looks_like_voe(player.text))
+                or (looks_like_voe and looks_like_voe(player_html))
             ):
                 try:
                     voe = VoeExtractor(timeout=self.timeout, http=self.http)
@@ -284,11 +326,11 @@ class AnimelatinoBridgeExtractor(BaseExtractor):
                     if voe_sources:
                         logger.info("voe resolvió %s", iframe)
                         return voe_sources
-                except ExtractorError as exc:
+                except (ExtractorError, ProviderError) as exc:
                     logger.debug("voe no resolvió %s: %s", iframe, exc)
 
-            if looks_like_voe and looks_like_voe(player.text):
-                sources = find_sources(player.text)  # type: ignore
+            if looks_like_voe and looks_like_voe(player_html):
+                sources = find_sources(player_html)  # type: ignore
                 if sources:
                     logger.info("voe (por contenido) resolvió %s", iframe)
                     return sources
