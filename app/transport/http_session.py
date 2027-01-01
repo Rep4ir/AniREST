@@ -113,6 +113,13 @@ class HttpSession:
         """`True` cuando hay solver y caché de cookies configurados."""
         return self._solver is not None and self._cookies is not None
 
+    async def fetch_rendered(self, url: str) -> str | None:
+        """Abre `url` en Byparr y devuelve el HTML ya renderizado (DOM)."""
+        if self._solver is None:
+            return None
+        solution = await self._solver.solve(url)
+        return solution.body or None
+
     async def get(
         self,
         url: str,

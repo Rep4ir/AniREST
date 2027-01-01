@@ -1,81 +1,54 @@
-"""Detección de retos anti-bot en una respuesta HTTP."""
+"""Detección de páginas de reto anti-bot (Cloudflare, etc.)."""
 
 from __future__ import annotations
 
 import logging
-
 from collections.abc import Mapping
 
 logger = logging.getLogger(__name__)
 
-CHALLENGE_STATUSES = frozenset({403, 429, 503})
-
-# Marcadores que delatan una página de reto en lugar de contenido real.
-# Se comparan en minúsculas.
-CHALLENGE_MARKERS = (
-    # Cloudflare clásico (IUAM / JS challenge)
-    "challenge-platform",
+# Solo marcadores que aparecen en una página de reto real.
+# NO incluir __CF$cv$params, jsd/main.js ni /cdn-cgi/challenge-platform/:
+# están también en páginas normales de Cloudflare.
+STRONG_MARKERS = (
     "cf-chl-",
     "_cf_chl_opt",
     "cf_chl_opt",
     "cf_chl_prog",
     "cf-browser-verification",
-    "cf-error-details",
     "cf-challenge",
-    # Cloudflare JS Detections (jsd) — visto en website.animelatinohd.com
-    "__cf$cv$params",
-    "/cdn-cgi/challenge-platform/",
-    "jsd/main.js",
-    # Cloudflare Managed Challenge / Turnstile
-    "cf-turnstile",
-    "challenges.cloudflare.com",
-    "turnstile",
-    # Frases típicas de reto
     "just a moment",
     "checking your browser",
     "verifying you are human",
     "verificando tu navegador",
-    "please wait while we verify",
-    "attention required!",
-    "access denied",
-    # Challenge genérico
     "orchestrate/chl_page",
     "captcha-delivery.com",
-    "datadome",
-    "perimeterx",
-    "px-captcha",
 )
 
-_HEADER_MARKERS = frozenset({"challenge", "managed_challenge", "js_challenge"})
 
-_BODY_MARKERS: tuple[bytes, ...] = (
-    b"just a moment...",
-    b"attention required! | cloudflare",
-    b"checking your browser before accessing",
-    b"enable javascript and cookies to continue",
-    b"_cf_chl_opt",
-    b"cf-chl-",
-    b"challenge-platform",
-    b"/cdn-cgi/challenge-platform",
-)
-
-_SCAN_LIMIT = 20_000
-
-
-def _header(headers: Mapping[str, str], name: str) -> str:
-    for key, value in headers.items():
-        if key.lower() == name:
-            return value.lower()
-    return ""
-
-
-def is_challenge(html: str | None) -> bool:
-    """Devuelve True si el HTML parece una página de reto anti-bot."""
-    if not html:
+def is_challenge(
+    status: int,
+    headers: Mapping[str, str] | None,
+    content: bytes | str | None,
+) -> bool:
+    """True si la respuesta es una página de reto anti-bot."""
+    if content is None:
         return False
-    lowered = html.lower()
-    for marker in CHALLENGE_MARKERS:
-        if marker in lowered:
-            logger.debug("is_challenge: marcador detectado %r", marker)
-            return True
+
+    if isinstance(content, bytes):
+        text = content.decode("utf-8", errors="ignore")
+    else:
+        text = content
+
+    lowered = text.lower()
+
+    if status in (403, 503) and any(m in lowered for m in STRONG_MARKERS):
+        return True
+
+    if "<title>just a moment" in lowered or "just a moment..." in lowered:
+        return True
+
+    if "_cf_chl_opt" in lowered or "cf-chl-" in lowered:
+        return True
+
     return False
