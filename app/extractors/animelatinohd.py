@@ -94,6 +94,9 @@ def is_demo(url: str) -> bool:
 def extract_iframes(html: str, base_url: str) -> list[str]:
     """Extrae URLs de iframe del HTML o de payloads JSON/Next.js."""
     html = html.replace("\\/", "/").replace("\\u0026", "&")
+    html = html.replace("\\u003c", "<").replace("\\u003e", ">")
+    html = html.replace("\\u0022", '"').replace("\\u0027", "'")
+    html = html.replace("\\u002F", "/").replace("\\u002f", "/")
     found: list[str] = []
 
     def add(src: str | None) -> None:
@@ -237,7 +240,9 @@ class AnimelatinoBridgeExtractor(BaseExtractor):
             if callable(fetch_rendered):
                 for attempt in range(3):
                     try:
-                        rendered = await fetch_rendered(url)
+                        rendered = await fetch_rendered(
+                            url, headers={"Referer": ref}
+                        )
                     except Exception as exc:
                         logger.warning("Byparr intento %d falló: %s", attempt + 1, exc)
                         rendered = None
@@ -290,7 +295,9 @@ class AnimelatinoBridgeExtractor(BaseExtractor):
                 fetch_rendered = getattr(http, "fetch_rendered", None)
                 if callable(fetch_rendered):
                     try:
-                        player_html = await fetch_rendered(iframe)
+                        player_html = await fetch_rendered(
+                            iframe, headers={"Referer": url}
+                        )
                         if player_html:
                             logger.info("iframe %s obtenido vía Byparr", iframe)
                     except Exception as exc:

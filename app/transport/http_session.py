@@ -113,11 +113,16 @@ class HttpSession:
         """`True` cuando hay solver y caché de cookies configurados."""
         return self._solver is not None and self._cookies is not None
 
-    async def fetch_rendered(self, url: str) -> str | None:
+    async def fetch_rendered(
+        self,
+        url: str,
+        *,
+        headers: Mapping[str, str] | None = None,
+    ) -> str | None:
         """Abre `url` en Byparr y devuelve el HTML ya renderizado (DOM)."""
         if self._solver is None:
             return None
-        solution = await self._solver.solve(url)
+        solution = await self._solver.solve(url, headers=headers)
         return solution.body or None
 
     async def get(
@@ -184,7 +189,9 @@ class HttpSession:
         ):
             return response
 
-        solved = await self._solve_once(domain, url, force=True)
+        solved = await self._solve_once(
+            domain, url, force=True, headers=prepared.headers
+        )
         response = await self._send(
             method,
             url,
@@ -213,7 +220,14 @@ class HttpSession:
                 merged_cookies = {**cached.cookies, **merged_cookies}
         return _Prepared(headers=merged_headers, cookies=merged_cookies)
 
-    async def _solve_once(self, domain: str, url: str, *, force: bool) -> DomainCookies:
+    async def _solve_once(
+        self,
+        domain: str,
+        url: str,
+        *,
+        force: bool,
+        headers: Mapping[str, str] | None = None,
+    ) -> DomainCookies:
         """Resuelve el reto del dominio una vez, con un lock por dominio."""
         if self._solver is None or self._cookies is None:
             raise ProviderError(f"Reto anti-bot sin solver configurado en {domain}")
@@ -224,7 +238,12 @@ class HttpSession:
                 cached = await self._cookies.get(domain)
                 if cached is not None:
                     return cached
-            solution = await self._solver.solve(url)
+            solver_headers: dict[str, str] | None = None
+            if headers:
+                referer = headers.get("Referer")
+                if referer:
+                    solver_headers = {"Referer": referer}
+            solution = await self._solver.solve(url, headers=solver_headers)
             resolved = DomainCookies(
                 cookies=solution.cookies, user_agent=solution.user_agent
             )

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -61,13 +61,22 @@ class ByparrSolver:
             self._session = self._session_factory()
         return self._session
 
-    async def solve(self, url: str) -> Solution:
+    async def solve(
+        self,
+        url: str,
+        *,
+        headers: Mapping[str, str] | None = None,
+    ) -> Solution:
         """Resuelve el reto de `url` y devuelve la solución de Byparr."""
-        payload = {
+        payload: dict[str, Any] = {
             "cmd": "request.get",
             "url": url,
             "maxTimeout": self._max_timeout_ms,
+            "returnOnlyCookies": False,
         }
+        if headers:
+            payload["headers"] = dict(headers)
+
         try:
             response = await self._ensure_session().post(
                 self._endpoint, json=payload, timeout=self._timeout
@@ -93,10 +102,11 @@ class ByparrSolver:
             for item in solution.get("cookies") or []
             if isinstance(item, dict) and "name" in item and "value" in item
         }
+        body = solution.get("response") or ""
         return Solution(
             url=str(solution.get("url", url)),
             status=int(solution.get("status", 0) or 0),
-            body=str(solution.get("response", "")),
+            body=str(body),
             cookies=cookies,
             user_agent=str(solution.get("userAgent", "")),
         )
